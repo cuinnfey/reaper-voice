@@ -325,6 +325,13 @@ class MockReaperClient:
         elif a["fx"] in ("ReaVerbate", "ReaDelay"):
             params = {"Wet": {"value": 0.5, "min": 0, "max": 1}, "Dry": {"value": 0.5, "min": 0, "max": 1},
                       "Room size": {"value": 0.5, "min": 0, "max": 1}}
+        elif a["fx"].startswith("H-EQ"):         # the names, ranges and defaults read live from H-EQ Stereo on 2026-12-18
+            for k in ("HP", "LP"):
+                params.update({f"{k} On/Off": {"value": 0, "min": 0, "max": 1, "onoff": True},
+                               f"{k} Type": {"value": "usvint", "min": 0, "max": 1},
+                               f"{k} Freq": {"value": 30.0 if k == "HP" else 16056.0, "min": 16, "max": 21096, "hz": True},
+                               f"{k} Q": {"value": 50.0, "min": 1, "max": 100}})
+            params["Bypass"] = {"value": 0, "min": 0, "max": 1}
         elif a["fx"].startswith("Pro-Q"):
             params = {"Band 1 Gain": {"value": 0.0, "min": -30, "max": 30}, "Band 1 Frequency": {"value": 1000.0, "min": 10, "max": 30000}}
         elif a["fx"] == "ReaComp":
@@ -363,9 +370,11 @@ class MockReaperClient:
         t = self._t(a["guid"])
         if not t or a["fx_index"] >= len(t["fx"]) or a["param"] not in t["fx"][a["fx_index"]]["params"]:
             return error("not_found", "param not found")
-        t["fx"][a["fx_index"]]["params"][a["param"]]["value"] = a["value"]
+        p = t["fx"][a["fx_index"]]["params"][a["param"]]
+        p["value"] = a["value"]
         self.s["last_touched"] = {"guid": t["guid"], "fx_index": a["fx_index"], "param": a["param"]}
-        return self._ok()
+        v = a["value"]
+        return self._ok(display=("On" if v >= 0.5 else "Off") if p.get("onoff") else f"{v:g} Hz" if p.get("hz") else f"{v:g}")
 
     def _op_record_arm(self, a):
         if a.get("exclusive"):

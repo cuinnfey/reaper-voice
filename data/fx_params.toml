@@ -1,0 +1,40 @@
+# Filter parameters (high pass / low pass) of the EQs that are not ReaEQ. One table per plugin base name
+# (the name without Mono/Stereo/format/vendor). Your own copy: ~/.reaper_voice/fx_params.toml (tables merge).
+#
+# Names here must be REAL parameter names, read from REAPER (get_fx_params, names only). The tool checks them against the
+# plugin on the track every time; if a name is missing it searches the plugin's names for HP/LP/high pass/low cut words
+# (see [search] below). If that finds nothing the plugin has no filter I can use, and I ask before adding a ReaEQ.
+#
+#   on   = parameter that switches the filter on (value 1) or off (value 0)
+#   freq = frequency parameter, set in Hz
+#   slope = slope parameter (optional; many EQs have none)
+
+# Read live on 2026-12-18 from "H-EQ Stereo" (Waves, VST3) on the track "oh l". HP/LP have On/Off, Type, Freq, Q. No slope.
+# H-EQ Mono has the same layout in Waves' docs, but it was not on a track to read: the tool verifies the names each time.
+[filters."H-EQ"]
+hp = { on = "HP On/Off", freq = "HP Freq" }
+lp = { on = "LP On/Off", freq = "LP Freq" }
+
+# FabFilter Pro-Q 3: NOT read yet (no Pro-Q on any track of the open project; reading names needs the plugin loaded).
+# Until then the live name search below runs; if it finds no filter, the answer is "no filter settings I can read".
+# To add it: put a Pro-Q 3 on a track, read its names, and write a [filters."Pro-Q 3"] table in ~/.reaper_voice/fx_params.toml.
+
+# Spoken parameter words -> filter. Used when you say "the low pass" to set_fx_param on an EQ with a filter map.
+[words]
+hp = ["high pass", "highpass", "high pass freq", "high pass frequency", "hpf", "low cut", "high pass filter"]
+lp = ["low pass", "lowpass", "low pass freq", "low pass frequency", "lpf", "high cut", "low pass filter"]
+on_suffix = ["on", "enable", "enabled", "on off", "switch"]
+slope_suffix = ["slope", "order"]
+
+# Live search used when a plugin has no table above (or its names are not on the track). Regexes on lower-case parameter
+# names. A name needs one "filter word" and one "kind word".
+[search]
+hp_words = '(?<![a-z])(hp|hpf|high[ _-]?pass|low[ _-]?cut|lc)(?![a-z])'
+lp_words = '(?<![a-z])(lp|lpf|low[ _-]?pass|high[ _-]?cut|hc)(?![a-z])'
+freq_words = 'freq|hz'
+on_words = 'on/off|(?<![a-z])on(?![a-z])|enable|active|used'
+slope_words = 'slope|order|db/oct'
+
+# A plugin whose base name matches this regex counts as "an EQ" for "the eq on the kick" even without a table above.
+[eq]
+name_regex = '(?<![a-z])(eq|pro-?q|equali[sz]er)(?![a-z])'

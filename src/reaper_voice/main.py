@@ -17,12 +17,28 @@ from .stt.normalize import normalize
 from .timing import StageTimer, setup_logging
 
 
+def result_reply(run_log: list[dict], said: str) -> str:
+    """What is spoken after a model turn: built from what the tools reported, never from the model's own summary.
+    Tool calls that worked are listed in order; failures only when nothing worked or the last call needs an answer.
+    No tool call at all: the model's words stand (a chat answer)."""
+    if not run_log:
+        return said
+    last = run_log[-1]
+    if last.get("needs") in ("confirm", "choose", "stop"):
+        return last["summary"]
+    done = [r["summary"] for r in run_log if r.get("ok") and r.get("summary")]
+    if not done:
+        return last["summary"] or said
+    out = [x for i, x in enumerate(done) if x not in done[:i]]
+    return " ".join(out) if last.get("ok") else " ".join(out + [last["summary"]])
+
+
 def handle(text: str, box: Toolbox, agent=None, timer: StageTimer | None = None) -> tuple[str, dict]:
     """Route one utterance. Returns (reply, timing record). A timer from the audio stages may be passed in."""
     box.timer = timer = timer or StageTimer()
-    box.run_log = []
+    box.run_log, box.said = [], ""
     with timer.stage("route"):
-        norm = normalize(text)
+        norm = box.said = normalize(text)
         box.focus.new_command()
         picked = box.answer_choice(norm) if box.has_choice() else None      # "both", "the out one", "number 2"...
         if picked is None and box.has_choice() and (intent := fast_path.route(norm)) and intent.args.get("answer") == "no":
@@ -37,7 +53,7 @@ def handle(text: str, box: Toolbox, agent=None, timer: StageTimer | None = None)
         path, reply = "none", "That needs the language model, and it is not available."
     else:
         with timer.stage("llm"):
-            reply = str(agent(norm)).strip()
+            reply = result_reply(box.run_log, str(agent(norm)).strip())
         path = "agent"
     if getattr(box.cfg, "utterance_log", True):
         utterlog.append(box.cfg.log_dir, utterlog.record(text, norm, path, box.run_log, reply))

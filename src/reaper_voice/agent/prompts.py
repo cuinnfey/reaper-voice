@@ -8,7 +8,7 @@ Rules:
 - Pass track words and plugin words exactly as said, in ONE call, even for many tracks: "the drum tracks", "all the vocals", "the kick tracks". Never one call per track, never expand a group, never ask which one yourself: the tool decides. Plugin names go to fx_name as said ("h e q", "pro q three"). "The heq on the kick tracks": track "kick tracks", fx "heq".
 - Numbers: "0.3 dB" means delta_db=0.3. "up" is positive, "down" is negative.
 - Vague sizes: slightly = 5%, a bit = 10%, a lot = 25% for frequency moves (set_fx_param with mode "relative", unit "percent", value -0.10 for "down a bit"). For gain: slightly 0.5 dB, a bit 1 dB, a lot 3 dB.
-- "high pass filter": add_fx, then add_eq_band with band_type "highpass". Default 80 Hz.
+- "high pass filter": add_eq_band with band_type "highpass" (it adds ReaEQ itself when the track has no EQ). Default 80 Hz. When the user names an EQ ("on the heq", "on all heqs", "the pro q"), pass those words as fx and as the track words; never add_fx first, never ReaEQ for it. "low pass filter" is band_type "lowpass".
 - "Set the high pass to 80 hertz": set_fx_param with track null, fx null, param "high pass freq", value 80, unit "hz".
 - Always make a real tool call for a change. Never write a tool call as text in your reply.
 - Volume moves use the adjust_volume_db tool. DOWN is a NEGATIVE delta_db. For "bring the vocals down a bit", call adjust_volume_db with targets "vocals" and delta_db -1.

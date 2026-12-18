@@ -9,6 +9,7 @@ from typing import Callable, Literal
 
 from ..config import Settings
 from ..matching import projects as pm
+from ..matching import filters
 from ..matching.fx import Catalog, fx_defaults, parse_entry, resolve_fx, resolve_fx_entry
 from ..focus import PRONOUNS, REPEAT_TOOLS, Focus
 from ..matching.targeting import split_candidates
@@ -70,6 +71,7 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         self._tool = ""
         self._notes: list[str] = []
         self._touched: list[dict] = []
+        self.said = ""                              # the normalised words of the current command (set by main.handle)
         self._init_batch2()
 
     # ---------- plumbing ----------
@@ -121,6 +123,21 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
             if resolve(trk, st["tracks"], self.focus.guids()).status != "none" and self._is_fx(f):
                 self.trace.append({"split": track, "tracks": trk, "fx": f})
                 return trk, (fx if fx and fx != default else f)
+        return self._tracks_with_fx(track, fx, st, default)
+
+    _QUANT = re.compile(r"^(?:(?:all|every|each|both)\s+)?(?:of\s+)?(?:(?:the|my)\s+)?", re.I)
+
+    def _tracks_with_fx(self, track: str, fx, st: dict, default: str | None):
+        """"all heqs", "every pro q": words that are a plugin and no track = every track that has that plugin."""
+        if resolve(track, st["tracks"], self.focus.guids()).status != "none":
+            return track, fx
+        said = self._QUANT.sub("", track.strip())
+        for f in (said, said[:-1] if said.endswith("s") else said):
+            if f and self._is_fx(f):
+                have = [t for t in st["tracks"] if self._fx_index(t, f) is not None]
+                if have:
+                    self.trace.append({"split": track, "tracks": f"every track with {f}", "fx": f})
+                    return ["guid:" + t["guid"] for t in have], (fx if fx and fx != default else f)
         return track, fx
 
     def _targets(self, targets, st) -> tuple[list[dict] | None, dict | None]:
@@ -390,28 +407,125 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         ts, err = self._targets(track, st)
         if err:
             return err
+        if band_type in ("highpass", "lowpass"):
+            return self._filter_bands(ts, st, band_type, self._named_eq(fx), freq_hz, gain_db, q)
         fx_name = resolve_fx(fx, self._fx_list()) or fx
         banded = [k for k, v in fx_defaults().items() if isinstance(v, dict) and v.get("bands")]
         if fx_name not in banded:
             return self._fail(f"I can only add filter bands to {', '.join(banded)}. For {fx}, set its own parameters instead.", needs="stop")
+        return self._fan(ts, st, f"Add a {band_type} band on {len(ts)} tracks",
+                         lambda t: self._reaeq_band(t, fx_name, band_type, freq_hz, gain_db, q))
 
-        def one(t):
-            if fx_name not in t["fx"]:
-                a = self.add_fx("guid:" + t["guid"], fx_name)
-                if not a["ok"]:
-                    return a
-            d = fx_defaults().get(fx_name, {}).get("bands", {}).get(band_type, {})
-            args = {"guid": t["guid"], "fx": fx_name, "band_type": band_type,
-                    "freq_hz": freq_hz if freq_hz is not None else (self.cfg.hpf_default_hz if band_type == "highpass" else d.get("freq_hz")),
-                    "gain_db": gain_db if gain_db is not None else d.get("gain_db"), "q": q if q is not None else d.get("q")}
-            if band_type == "highpass":
-                args["slope_db_oct"] = self.cfg.hpf_slope_db_oct
-            r = self._w("add_eq_band", args, f"Voice: {band_type} on {t['name']}")
+    def _reaeq_band(self, t: dict, fx_name: str, band_type: str, freq_hz, gain_db, q) -> dict:
+        if fx_name not in t["fx"]:
+            a = self.add_fx("guid:" + t["guid"], fx_name)
+            if not a["ok"]:
+                return a
+        d = fx_defaults().get(fx_name, {}).get("bands", {}).get(band_type, {})
+        args = {"guid": t["guid"], "fx": fx_name, "band_type": band_type,
+                "freq_hz": freq_hz if freq_hz is not None else (self.cfg.hpf_default_hz if band_type == "highpass" else d.get("freq_hz")),
+                "gain_db": gain_db if gain_db is not None else d.get("gain_db"), "q": q if q is not None else d.get("q")}
+        if band_type == "highpass":
+            args["slope_db_oct"] = self.cfg.hpf_slope_db_oct
+        r = self._w("add_eq_band", args, f"Voice: {band_type} on {t['name']}")
+        if not r["ok"]:
+            return self._err(r)
+        return self._done(f"Added {band_type} at {args['freq_hz']:g} Hz on {t['name']} ({fx_name}).", track=t["name"],
+                          **r["result"], **{k: v for k, v in args.items() if k != "guid"})
+
+    # ---------- filters on the EQ the user named (or already has) ----------
+    def _named_eq(self, fx) -> str | None:
+        """The plugin the user named for a filter, or None = "the EQ" (whatever EQ the track has, else ReaEQ).
+        The model's default fx is ReaEQ: it only counts as named when the words say ReaEQ."""
+        f = (fx or "").strip()
+        if not f or f.lower() in fx_defaults()["category_words"]["eq"]:
+            return None
+        if f.lower().replace(" ", "") == "reaeq" and not re.search(r"\brea\s?-?\s?e\s?-?\s?q\b", self.said):
+            return None
+        return f
+
+    def _fx_label(self, said: str) -> str:
+        e = resolve_fx_entry(said, self._fx_list(), "", None, self.cfg.fx_default_style).entry
+        return e.base if e else said
+
+    def _is_eq(self, fx_name: str) -> bool:
+        base = parse_entry(fx_name).base
+        return bool(filters.table(fx_name) or base == "ReaEQ" or re.search(filters.eq_names(), base.lower()))
+
+    def _filter_target(self, t: dict, named: str | None, kind: str) -> tuple[str, int | None]:
+        """How to put this filter on track t: plugin (its own parameters), reaeq (ReaEQ band), nofilter (an EQ with no
+        usable filter parameters), missing (the named plugin is not on the track)."""
+        if named:
+            i = self._fx_index(t, named)
+            if i is None:                       # ReaEQ said by name is added when missing; any other plugin is never added
+                return ("reaeq", None) if named.lower().replace(" ", "") == "reaeq" else ("missing", None)
+        else:
+            i = next((n for n, f in enumerate(t["fx"]) if self._is_eq(f)), None)
+            if i is None:
+                return "reaeq", None
+        if parse_entry(t["fx"][i]).base == "ReaEQ":
+            return "reaeq", i
+        pr = self._w("get_fx_params", {"guid": t["guid"], "fx_index": i, "names_only": True})      # names only: no writes
+        names = [p["name"] for p in pr["result"]["params"]] if pr["ok"] else []
+        return ("plugin" if kind in filters.filter_map(t["fx"][i], names) else "nofilter"), i
+
+    def _plugin_filter(self, t: dict, i: int, kind: str, freq: float) -> dict:
+        """Set the filter with the plugin's own parameters. The reply is built from what REAPER reports back."""
+        fx = t["fx"][i]
+        pr = self._w("get_fx_params", {"guid": t["guid"], "fx_index": i, "names_only": True})
+        if not pr["ok"]:
+            return self._err(pr)
+        m = filters.filter_map(fx, [p["name"] for p in pr["result"]["params"]])[kind]
+        label = filters.LABEL[kind]
+        shown = []
+        for key, val in (("freq", freq), ("on", 1)):
+            if key not in m:
+                continue
+            r = self._w("set_fx_param", {"guid": t["guid"], "fx_index": i, "param": m[key], "value": val}, f"Voice: {label.lower()} on {t['name']}")
             if not r["ok"]:
                 return self._err(r)
-            return self._done(f"Added {band_type} at {args['freq_hz']:g} Hz on {t['name']}.", track=t["name"],
-                              **r["result"], **{k: v for k, v in args.items() if k != "guid"})
-        return self._fan(ts, st, f"Add a {band_type} band on {len(ts)} tracks", one)
+            shown.append((key, str(r["result"].get("display", "")).strip()))
+        d = dict(shown)
+        if "on" in d and not d["on"].lower().startswith("on"):
+            return self._fail(f"I set {fx} on {t['name']} but its {m['on']} switch reads {d['on'] or 'empty'}, not On.", needs="retry")
+        self.focus.touch_fx(t, i, fx, m["freq"])
+        at = f" at {d['freq']}" if d.get("freq") else ""
+        return self._done(f"{label} on {t['name']}: {fx}{at}.", track=t["name"], fx=fx, fx_index=i, param=m["freq"], display=d.get("freq"))
+
+    def _filter_bands(self, ts: list[dict], st: dict, band_type: str, named: str | None, freq_hz, gain_db, q) -> dict:
+        kind = "hp" if band_type == "highpass" else "lp"
+        freq = freq_hz if freq_hz is not None else (self.cfg.hpf_default_hz if kind == "hp" else fx_defaults()["ReaEQ"]["bands"]["lowpass"]["freq_hz"])
+        label = filters.LABEL[kind]
+
+        def run():
+            plan = [(t, *self._filter_target(t, named, kind)) for t in ts]
+            ok, bad, nof = [], [], []
+            for t, how, i in plan:
+                if how == "missing":
+                    bad.append(self._fail(f"{t['name']} has no {self._fx_label(named)}.", needs="retry"))
+                elif how == "nofilter":
+                    nof.append((t, i))
+                else:
+                    r = self._plugin_filter(t, i, kind, freq) if how == "plugin" else self._reaeq_band(t, "ReaEQ", band_type, freq_hz, gain_db, q)
+                    (ok if r["ok"] else bad).append(r)
+            if not nof and len(ok) + len(bad) == 1:
+                return (ok or bad)[0]
+            said = [r["summary"] for r in ok] if len(ok) <= 3 else [f"{label} on {len(ok)} tracks: {', '.join(r['track'] for r in ok)}."]
+            parts = said + [r["summary"] for r in bad]
+            if nof:
+                names = ", ".join(spoken_names([t for t, _ in nof], st["tracks"]))
+                plug = ", ".join(sorted({t["fx"][i] for t, i in nof}))
+
+                def add_reaeq():
+                    rs = [self._reaeq_band(t, "ReaEQ", band_type, freq_hz, gain_db, q) for t, _ in nof]
+                    return self._summed(rs) if len(rs) > 1 else rs[0]
+                c = self._confirm(" ".join(parts + [f"{plug} on {names} has no {label.lower()} setting I can use. Add a ReaEQ after it for the {label.lower()}?"]), add_reaeq)
+                c["tracks"] = [r.get("track") for r in ok]
+                return c
+            if bad:
+                return self._fail(" ".join(parts), needs=bad[0].get("needs"), tracks=[r.get("track") for r in ok])
+            return self._done(" ".join(parts), tracks=[r.get("track") for r in ok])
+        return self._bulk(ts, st, f"Add a {band_type} on {len(ts)} tracks", run) if len(ts) > 1 else run()
 
     def set_fx_param(self, track: str | None, fx: str | None, param: str, value: float | str,
                      mode: Literal["absolute", "relative", "percent_of_range"] = "absolute",
@@ -461,6 +575,8 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         params = {p["name"]: p for p in pr["result"]["params"]}
         name = self._match_param(pr["result"]["name"], param, params)
         if not name:
+            if filters.words_kind(param):
+                return self._fail(f"{pr['result']['name']} on {t['name']} has no {param} setting I can use.", needs="retry")
             return self._fail(f"I could not find a parameter called {param}.", needs="retry", candidates=list(params)[:6])
         if "min" not in params[name]:         # describe only the matched param (probing every param writes to the plugin)
             one = self._w("get_fx_params", {"guid": t["guid"], "fx_index": idx, "params": [name]})
@@ -506,6 +622,8 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
                 if params.get(f"Type-Band {n}", {}).get("value") == band_type and params.get(f"Enabled-Band {n}", {}).get("value", 1):
                     return f"{kind}-Band {n}"
             return None
+        if filters.words_kind(q):                # "the low pass" on an EQ with its own filter parameters (H-EQ...)
+            return filters.filter_param(fx_name, list(params), q)
         from rapidfuzz import fuzz, process
         hit = process.extractOne(q, list(params), scorer=fuzz.WRatio, processor=str.lower, score_cutoff=75)
         return hit[0] if hit else None

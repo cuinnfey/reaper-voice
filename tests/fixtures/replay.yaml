@@ -8,17 +8,17 @@ cases:
 - id: r01
   src: reported
   was: code
-  note: "owner: 'add a high pass filter on the heq for the kick tracks' answered Which one (all drums). Tool is group-capable now; H-EQ has no band tool, so it says so and adds nothing."
+  note: "owner: 'add a high pass filter on the heq for the kick tracks' answered Which one (all drums). The named plugin is not on those tracks: say so, add nothing (never a ReaEQ)."
   say: add a high pass filter on the heq for the kick tracks
   call: {tool: add_eq_band, args: {track: kick tracks, fx: heq}}
-  expect: {status: failed, tracks: [kick in, kick out], reply_has: ReaEQ, fx_not_on: [kick in, kick out]}
+  expect: {status: failed, tracks: [kick in, kick out], reply_has: no H-EQ, fx_not_on: [kick in, kick out]}
 - id: r02
   src: reported
   was: code
   note: the same words with the plugin said inside the track phrase
   say: add a high pass filter on the heq for the kick tracks
   call: {tool: add_eq_band, args: {track: the heq on the kick tracks, fx: ReaEQ}}
-  expect: {status: failed, tracks: [kick in, kick out], reply_has: ReaEQ}
+  expect: {status: failed, tracks: [kick in, kick out], reply_has: no H-EQ, fx_not_on: [kick in, kick out]}
 - id: r03
   src: reported
   was: code
@@ -209,6 +209,111 @@ cases:
   - {say: "yes", expect: {status: failed, reply_has: Done on 2 of 9}}
 
 # Misses where the model, not our code, went wrong. Counted in the done file, not replayed (the model is not in this loop).
+# ---- 2026-12-18 14:24: "add a low pass filter on all HEQs" put a ReaEQ after the H-EQ and said it did the opposite ----
+- id: n01
+  src: reported
+  was: code
+  note: the owner's sentence. The model first tried the track "all the heqs" (not found), then named tracks and ReaEQ.
+  setup: {oh l: [H-EQ Stereo], oh r: [H-EQ Stereo], kick in: [H-EQ Stereo], amp other: [ReaEQ]}
+  say: add a low pass filter on all heqs
+  call: {tool: add_eq_band, args: {track: all the heqs, fx: ReaEQ, band_type: lowpass}}
+  expect: {status: ok, tracks: [oh l, oh r, kick in], fx_list: {oh l: [H-EQ Stereo], oh r: [H-EQ Stereo], kick in: [H-EQ Stereo], amp other: [ReaEQ]},
+           params: {oh l: {H-EQ Stereo: {LP On/Off: 1, LP Freq: 12000.0}}, kick in: {H-EQ Stereo: {LP On/Off: 1}}}, reply_has: H-EQ Stereo, reply_not: amp other}
+- id: n02
+  src: reported
+  was: code
+  note: the model's own words disagree with the result; the spoken reply must come from the result
+  setup: {oh l: [H-EQ Stereo], oh r: [H-EQ Stereo], amp other: [ReaEQ]}
+  say: add a low pass filter on all heqs
+  call: {tool: add_eq_band, args: {track: all heqs, fx: ReaEQ, band_type: lowpass}}
+  model_says: "Low pass filters have been added to all heqs on tracks: FMF3 6-amp other, FMF3 oh l, FMF3 oh r"
+  expect: {status: ok, tracks: [oh l, oh r], reply_has: H-EQ Stereo, reply_not: amp other}
+- id: n03
+  src: reported
+  was: code
+  say: add a low pass on all h-eqs
+  setup: {oh l: [H-EQ Stereo], oh r: [H-EQ Stereo]}
+  call: {tool: add_eq_band, args: {track: all h-eqs, fx: ReaEQ, band_type: lowpass}}
+  expect: {status: ok, tracks: [oh l, oh r], fx_list: {oh l: [H-EQ Stereo]}, params: {oh r: {H-EQ Stereo: {LP On/Off: 1}}}}
+- id: n04
+  src: reported
+  was: code
+  say: put a high pass on the heq on the kick tracks
+  setup: {kick in: [H-EQ Stereo], kick out: [H-EQ Stereo]}
+  call: {tool: add_eq_band, args: {track: the heq on the kick tracks, fx: ReaEQ, band_type: highpass}}
+  expect: {status: ok, tracks: [kick in, kick out], fx_list: {kick in: [H-EQ Stereo]}, params: {kick out: {H-EQ Stereo: {HP On/Off: 1, HP Freq: 80.0}}}}
+- id: n05
+  src: reported
+  was: code
+  note: "'the eq' on a track that has an H-EQ and a ReaEQ (kick out): the first EQ in the chain, the H-EQ; no new plugin"
+  say: add a high pass filter on the eq on the kick
+  setup: {kick in: [H-EQ Stereo], kick out: [H-EQ Stereo, ReaEQ]}
+  call: {tool: add_eq_band, args: {track: the eq on the kick, fx: ReaEQ, band_type: highpass}}
+  expect: {status: ok, tracks: [kick in, kick out], fx_list: {kick out: [H-EQ Stereo, ReaEQ]}, params: {kick out: {H-EQ Stereo: {HP On/Off: 1}}}}
+- id: n06
+  src: reported
+  was: code
+  note: Pro-Q 3 names are not read yet, so it has no filter I can use. Ask once, add nothing until yes.
+  setup: {kick in: [Pro-Q 3]}
+  turns:
+  - {say: add a high pass filter on the pro q on kick in, call: {tool: add_eq_band, args: {track: kick in, fx: pro q, band_type: highpass}},
+     expect: {status: asked, reply_has: Add a ReaEQ after it, fx_list: {kick in: [Pro-Q 3]}}}
+  - {say: "yes", expect: {status: ok, fx_list: {kick in: [Pro-Q 3, ReaEQ]}}}
+- id: n07
+  src: reported
+  was: code
+  say: set the low pass on the heq on oh l to 9000 hertz
+  setup: {oh l: [H-EQ Stereo]}
+  call: {tool: set_fx_param, args: {track: oh l, fx: heq, param: low pass, value: 9000, unit: hz}}
+  expect: {status: ok, params: {oh l: {H-EQ Stereo: {LP Freq: 9000.0}}}}
+- id: n08
+  src: reported
+  was: code
+  setup: {oh l: [H-EQ Stereo]}
+  turns:
+  - {say: add a low pass filter on the heq on oh l, call: {tool: add_eq_band, args: {track: oh l, fx: heq, band_type: lowpass}},
+     expect: {status: ok, params: {oh l: {H-EQ Stereo: {LP Freq: 12000.0}}}}}
+  - {say: move the low pass down a bit, call: {tool: set_fx_param, args: {track: null, fx: null, param: low pass, value: -0.1, mode: relative, unit: percent}},
+     expect: {status: ok, params: {oh l: {H-EQ Stereo: {LP Freq: 10800.0}}}}}
+- id: n09
+  src: reported
+  was: code
+  setup: {oh l: [H-EQ Stereo]}
+  turns:
+  - {say: add a low pass filter on the heq on oh l, call: {tool: add_eq_band, args: {track: oh l, fx: heq, band_type: lowpass}}, expect: {status: ok}}
+  - {say: turn the low pass off on the heq on oh l, call: {tool: set_fx_param, args: {track: oh l, fx: heq, param: low pass on, value: 0}},
+     expect: {status: ok, params: {oh l: {H-EQ Stereo: {LP On/Off: 0}}}}}
+- id: n10
+  src: reported
+  was: code
+  note: "no EQ on the track and none named: ReaEQ, as before"
+  say: add a low pass filter on the kick
+  call: {tool: add_eq_band, args: {track: the kick, band_type: lowpass}}
+  expect: {status: ok, tracks: [kick in, kick out], fx_on: {kick in: ReaEQ, kick out: ReaEQ}}
+- id: n11
+  src: reported
+  was: code
+  note: "named plugin not on the track: say so, add nothing"
+  say: add a high pass on the h-eq on room
+  call: {tool: add_eq_band, args: {track: room, fx: h-eq, band_type: highpass}}
+  expect: {status: failed, tracks: [room], reply_has: no H-EQ, fx_not_on: [room]}
+- id: n12
+  src: reported
+  was: code
+  note: "the owner says ReaEQ by name: then ReaEQ is wanted, even after an H-EQ"
+  say: add a high pass filter with reaeq on kick in
+  setup: {kick in: [H-EQ Stereo]}
+  call: {tool: add_eq_band, args: {track: kick in, fx: ReaEQ, band_type: highpass}}
+  expect: {status: ok, fx_list: {kick in: [H-EQ Stereo, ReaEQ]}, params: {kick in: {H-EQ Stereo: {HP On/Off: 0}}}}
+- id: n13
+  src: reported
+  was: code
+  note: "H-EQ has no slope parameter (read live): say so, change nothing"
+  say: set the high pass slope on the heq on oh l to 24
+  setup: {oh l: [H-EQ Stereo]}
+  call: {tool: set_fx_param, args: {track: oh l, fx: heq, param: high pass slope, value: 24}}
+  expect: {status: failed, reply_has: no high pass slope setting, params: {oh l: {H-EQ Stereo: {HP On/Off: 0}}}}
+
 model_misses:
 - {say: add heq to the drum tracks, what: "the model made no tool call and said nothing", src: heard}
 - {say: h-eq, what: "model repeated an old 'Which one' reply: the agent kept the whole chat history", fix: "history cleared before every utterance", src: heard}

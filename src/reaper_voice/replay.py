@@ -10,7 +10,10 @@ been), so a failure here is our code (targets, plans, replies), never the model.
 
     say:     what was heard (goes through main.handle: fast path, pending "which one", then the scripted model)
     call:    {tool, args}  the call the model makes (leave out for a fast-path command)
-    expect:  status ok|asked|failed, tracks [spoken names, as a set], fx_on {track: plugin text}, reply_has, fx_not_on [tracks]
+    expect:  status ok|asked|failed, tracks [spoken names, as a set], fx_on {track: plugin text}, reply_has, reply_not, fx_not_on [tracks],
+             fx_list {track: [exact plugin names]}, params {track: {plugin: {param: value}}}
+    model_says: what the model claims in words (the reply must still come from the tool results)
+Case-level `setup`: {track: [plugins already on it]}.
 Case-level: id, src (heard | reported), was (ok | code | model | stt: what went wrong when it happened), note, turns or one turn inline.
 """
 from __future__ import annotations
@@ -43,12 +46,13 @@ class Scripted:
     """Stands in for the model: makes the call the case says the model made."""
 
     def __init__(self, box: Toolbox):
-        self.box, self.call = box, None
+        self.box, self.call, self.says = box, None, None
 
     def __call__(self, text: str):
         if not self.call:
             return "(the model made no call)"
-        return self.box.run(self.call["tool"], dict(self.call.get("args", {})))["summary"]
+        r = self.box.run(self.call["tool"], dict(self.call.get("args", {})))["summary"]
+        return self.says or r              # `model_says`: what the model claims in words, whatever the tool did
 
 
 def _turn_targets(box: Toolbox) -> set[str]:
@@ -71,6 +75,20 @@ def check(turn: dict, box: Toolbox, reply: str) -> list[str]:
         bad.append(f"tracks {sorted(_turn_targets(box))} != {sorted(exp['tracks'])}")
     if "reply_has" in exp and exp["reply_has"].lower() not in reply.lower():
         bad.append(f"reply lacks '{exp['reply_has']}': {reply}")
+    if "reply_not" in exp and exp["reply_not"].lower() in reply.lower():
+        bad.append(f"reply has '{exp['reply_not']}': {reply}")
+    for who, fxs in (exp.get("fx_list") or {}).items():             # exact plugin chain of a track
+        st0 = box.client.get_state()["tracks"]
+        got = [f for t, n in zip(st0, spoken_names(st0, st0)) if n == who for f in t["fx"]]
+        if got != fxs:
+            bad.append(f"{who} chain {got} != {fxs}")
+    for who, params in (exp.get("params") or {}).items():           # {track: {fx name: {param: value}}}
+        for fx, kv in params.items():
+            f = next((x for t, n in zip(box.client.s["tracks"], spoken_names(box.client.s["tracks"], box.client.s["tracks"]))
+                      if n == who for x in t["fx"] if x["name"] == fx), None)
+            for k, v in kv.items():
+                if not f or f["params"].get(k, {}).get("value") != v:
+                    bad.append(f"{who} {fx} {k} = {f['params'].get(k, {}).get('value') if f else 'no fx'} != {v}")
     st = box.client.get_state()["tracks"]
     spoken = dict(zip(spoken_names(st, st), st))
     for who, fx in (exp.get("fx_on") or {}).items():
@@ -88,8 +106,12 @@ def run_case(case: dict) -> tuple[bool, list[str], list[dict]]:
         box = Toolbox(m, Settings(state_dir=tmp, log_dir=tmp, gain_method="fader"), today=lambda: date(2026, 12, 18))
         agent = Scripted(box)
         problems, recs = [], []
+        names = dict(zip(spoken_names(m.s["tracks"], m.s["tracks"]), m.s["tracks"]))
+        for who, fxs in (case.get("setup") or {}).items():          # plugins already on tracks before the first command
+            for fx in fxs:
+                m.call("add_fx", {"guid": names[who]["guid"], "fx": fx})
         for i, turn in enumerate(case.get("turns") or [case]):
-            agent.call = turn.get("call")
+            agent.call, agent.says = turn.get("call"), turn.get("model_says")
             reply, _ = handle(turn["say"], box, agent)
             recs.append(utterlog.record(turn["say"], turn["say"], "-", box.run_log, reply))
             if bad := check(turn, box, reply):

@@ -545,3 +545,15 @@
   say: turn off the reaeq on the drum tracks
   route: agent
   calls: [{tool: fx_enable, args: {track: the reaeq on the drum tracks, fx: reaeq, enabled: false}}]
+- id: 95
+  say: add a low pass filter on all heqs
+  route: agent
+  calls: [{tool: add_eq_band, args: {track: all heqs, band_type: lowpass}}]
+- id: 96
+  say: add a high pass filter on the pro q on the kick tracks
+  route: agent
+  calls: [{tool: add_eq_band, args: {track: kick tracks, band_type: highpass}}]
+- id: 97
+  say: move the low pass down a bit
+  route: agent
+  calls: [{tool: set_fx_param, args: {param: low pass, value: -0.1, mode: relative, unit: percent}}]
