@@ -50,3 +50,4 @@ AGENT_FIXTURES.md
 # Mac app build output
 build/
 dist/
+release/
