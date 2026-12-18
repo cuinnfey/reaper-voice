@@ -8,6 +8,7 @@
 # Never run the built app's Python from dist/ (it would write files into the signed bundle): test a copy (ditto).
 # Works from a clean checkout. Needs the network (Python 3.13 and the wheels are downloaded). Takes a few minutes.
 # Env: BUILD_DIR (scratch folder, default ./build, deleted at the end unless KEEP_BUILD=1)
+#      DIST_DIR (output folder, default ./dist)
 #      OLLAMA_TGZ (a local copy of the pinned ollama-darwin.tgz; it is still checked against the checksum below)
 set -eu
 
@@ -32,7 +33,7 @@ for t in clang codesign hdiutil uv; do command -v "$t" >/dev/null || die "$t not
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
 BUILD="${BUILD_DIR:-$REPO/build}"
-DIST="$REPO/dist"
+DIST="${DIST_DIR:-$REPO/dist}"
 APP="$DIST/REAPER Voice.app"
 RES="$APP/Contents/Resources"
 DMGFILE="$DIST/REAPER-Voice-$VERSION-arm64.dmg"
