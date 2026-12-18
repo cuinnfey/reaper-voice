@@ -1,0 +1,12 @@
+#!/bin/sh
+# Started by the REAPER toggle (reaper.ExecProcess, no wait). Runs the voice loop; its output goes to ~/.reaper_voice/logs/voice.log.
+# The loop writes voice.pid and voice.alive itself. When it ends, this script removes them and, on a failure,
+# leaves <spool>/voice.exit so the toggle can say so. Spool dir: REAPER_VOICE_SPOOL_DIR, else REAPER's default.
+cd "$(dirname "$0")/.." || exit 1
+HOME_DIR="${REAPER_VOICE_HOME:-$HOME/.reaper_voice}"
+mkdir -p "$HOME_DIR/logs"
+SPOOL="${REAPER_VOICE_SPOOL_DIR:-${REAPER_RESOURCE_PATH:-$HOME/Library/Application Support/REAPER}/Scripts/reaper_voice_spool}"
+nohup .venv/bin/python -m reaper_voice.main --voice --ptt spool --hud >> "$HOME_DIR/logs/voice.log" 2>&1 < /dev/null
+code=$?
+rm -f "$SPOOL/voice.alive" "$SPOOL/voice.pid"
+[ "$code" -eq 0 ] || echo "$code" > "$SPOOL/voice.exit"

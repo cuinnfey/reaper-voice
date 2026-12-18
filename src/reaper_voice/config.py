@@ -1,0 +1,119 @@
+"""Settings from config.toml, overridden by env REAPER_VOICE_<KEY> and REAPER_DRY_RUN."""
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def data_dir() -> Path:
+    """The repo's generic defaults (aliases.toml, fx_defaults.toml)."""
+    return Path(os.environ.get("REAPER_VOICE_DATA", ROOT / "data"))
+
+
+def user_dir() -> Path:
+    """Everything that belongs to one person: own aliases and plugin defaults, config.toml overrides, logs, presets,
+    plans, research. Never in git. Default ~/.reaper_voice, override with env REAPER_VOICE_HOME."""
+    return Path(os.environ.get("REAPER_VOICE_HOME") or "~/.reaper_voice").expanduser()
+
+
+def merge(base: dict, over: dict) -> dict:
+    """Tables merge key by key, everything else (lists, numbers, strings) in `over` replaces the one in `base`."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_layered(name: str) -> dict:
+    """repo data/<name>  <  <user dir>/<name>."""
+    out = tomllib.loads((data_dir() / name).read_text())
+    mine = user_dir() / name
+    if mine.is_file():
+        out = merge(out, tomllib.loads(mine.read_text()))
+    return out
+
+
+@dataclass
+class Settings:
+    dry_run: bool = False
+    log_dir: str = ""                    # "" = <user dir>/logs
+    log_level: str = "INFO"
+    llm_model: str = "qwen2.5:3b-instruct"
+    ollama_host: str = "http://localhost:11434"
+    llm_keep_alive: str = "30m"
+    whisper_model: str = "mlx-community/whisper-small.en-mlx"
+    whisper_language: str = "en"
+    sample_rate: int = 16000
+    max_record_s: float = 15
+    input_device: str = ""               # "" = system default, or part of a device name, e.g. "MacBook Pro Microphone"
+    min_clip_s: float = 0.3              # shorter clips are a double fire or a tap: not sent to VAD
+    vad_pad_ms: int = 150
+    ptt_key: str = "right_option"
+    ptt_midi_port: str = ""
+    ptt_midi_note: int = -1
+    ptt_midi_cc: int = -1
+    confirm_timeout_s: float = 15
+    safe_discard_seconds: float = 10
+    big_move_db: float = 6
+    bulk_track_limit: int = 8
+    volume_min_db: float = -150
+    volume_max_db: float = 12
+    hpf_default_hz: float = 80
+    hpf_slope_db_oct: float = 12
+    date_format: str = "%Y-%m-%d"
+    default_project_dir: str = ""        # folder for a project with no file yet; "" = REAPER's own default save path
+    unsaved_project_name: str = "Untitled"
+    fx_default_style: str = "taste"      # "taste" = your go-to plugins from fx_defaults.toml (yours in the user dir wins) when installed; "stock" = Rea* only
+    state_dir: str = ""                  # preset cache, favourites, saved render presets. "" = the user dir (~/.reaper_voice)
+    batch2_confirm_timeout_s: float = 30  # batch 2 plans are longer than a fader move
+    render_timeout_s: float = 900
+    midi_drum_map: dict = field(default_factory=dict)    # {kick = [36], snare = [38, 40], hats = [42, 44, 46]}; empty = General MIDI
+    # How "turn X down N dB" lands on every track, in every automation mode, without touching the user's automation:
+    # trim_env (Trim Volume envelope, one static point), fader, automation (move the
+    # Volume envelope points; the old behaviour, also what "move the automation down" asks for).
+    gain_method: str = "trim_env"
+    automation_fader_modes: list = field(default_factory=list)   # I_AUTOMODE values where D_VOL trims an envelope (smoke probe 41 tells you)
+    vague: dict = field(default_factory=lambda: {
+        "freq_pct": {"slightly": 5, "bit": 10, "lot": 25},
+        "gain_db": {"slightly": 0.5, "bit": 1.0, "lot": 3.0}})
+
+
+    def __post_init__(self):
+        if not self.log_dir:
+            self.log_dir = str(user_dir() / "logs")
+
+
+def _coerce(raw: str, current):
+    if isinstance(current, bool):
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    if isinstance(current, int):
+        return int(raw)
+    if isinstance(current, float):
+        return float(raw)
+    return raw
+
+
+def load_settings(path: str | Path | None = None, env: dict | None = None) -> Settings:
+    env = os.environ if env is None else env
+    s = Settings()
+    layers = [Path(path)] if path else [ROOT / "config.toml", user_dir() / "config.toml"]    # repo defaults < your own file
+    for path in layers:
+        if not path.exists():
+            continue
+        data = tomllib.loads(path.read_text())
+        for f in fields(s):
+            if f.name in data:
+                setattr(s, f.name, data[f.name])
+    for f in fields(s):
+        raw = env.get(f"REAPER_VOICE_{f.name.upper()}")
+        if raw is not None and not isinstance(getattr(s, f.name), (dict, list)):
+            setattr(s, f.name, _coerce(raw, getattr(s, f.name)))
+    if not s.log_dir:
+        s.log_dir = str(user_dir() / "logs")
+    if "REAPER_DRY_RUN" in env:
+        s.dry_run = _coerce(env["REAPER_DRY_RUN"], True)
+    return s

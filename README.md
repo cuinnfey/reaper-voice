@@ -1,0 +1,149 @@
+# reaper-voice
+
+Talk to REAPER. Hold a key, say "mute the snare" or "add a compressor to the bass", let go. It runs on your Mac. Nothing goes to the internet.
+
+**All rights reserved.** There is no license file. You may not copy, change or share this code unless the owner says so in writing.
+
+## How it works
+
+```
+mic -> Whisper (speech to text) -> fast rules, or a small local LLM (Ollama) -> tools -> ReaScript bridge in REAPER
+```
+
+- Common words ("play", "stop", "undo", "mute kick") skip the LLM and run at once.
+- Anything else goes to a small model through Ollama. It picks one of the tools below.
+- The tools talk to REAPER through a Lua script (the bridge) that runs inside REAPER. It only runs named operations. It never runs text it was sent.
+- Every change is one undo step, named `Voice: ...`.
+
+## What you need
+
+- A Mac with Apple Silicon (M1 or newer). Intel Macs are not supported: the speech model uses MLX.
+- REAPER 7.
+- About 3 GB free disk for the models (speech model plus the Ollama model) and about 1.5 GB for the Python packages.
+- [Ollama](https://ollama.com/download).
+- Python 3.13. `install.sh` installs it with Homebrew if you have Homebrew. Otherwise get it at [python.org](https://www.python.org/downloads/macos/). Python 3.14 and newer do not work yet (no `onnxruntime` wheels).
+
+## Install
+
+```
+git clone <this repo> reaper-voice
+cd reaper-voice
+./install.sh
+```
+
+`install.sh` is safe to run again. A second run upgrades. It does these steps:
+
+1. Checks the Mac, finds or installs Python 3.13, makes `.venv` in the repo.
+2. `pip install -e ".[audio,dev]"`.
+3. Checks Ollama and pulls the model named in `config.toml` (`llm_model`).
+4. Copies the Lua scripts into REAPER's `Scripts` folder. A changed old copy is kept as `<name>.bak-<time>`.
+5. Adds the scripts to REAPER's action list. It edits `reaper-kb.ini` only if REAPER is closed. If REAPER is open, it prints the 3 clicks instead (Actions > Show action list > New action > Load ReaScript).
+6. Adds one line to `Scripts/__startup.lua` so the bridge starts with REAPER. An existing `__startup.lua` is never overwritten. The line is marked `-- reaper-voice-bridge`.
+7. Scans your plugins (see below) and writes your own names and defaults to `~/.reaper_voice`.
+8. Runs the tests (`pytest -q -m "not llm and not stt"`).
+
+Options: `--no-pip --no-ollama --no-scan --no-selftest`. Env: `REAPER_RESOURCE_PATH` (if REAPER's resource folder is not the default), `REAPER_VOICE_HOME` (your data folder, default `~/.reaper_voice`).
+
+To use the ReaPack route for the Lua scripts only, see the ReaPack section. The Python side always needs `install.sh`.
+
+## First use
+
+Three things are left for you to do by hand:
+
+1. **Toolbar button.** In REAPER: right-click a toolbar > Customize toolbar > Add... > pick `Custom: reaper_voice_toggle.lua`. Click it to start voice control. It lights up while voice runs. A small window (the HUD) shows what it heard and what it did.
+2. **Talk shortcut.** Actions > Show action list > pick `Custom: reaper_voice_talk.lua` > Add shortcut. Press it once to start listening and again to send. REAPER handles the key, so macOS needs no extra permission for it.
+3. **Microphone.** The first time you talk, macOS may ask if REAPER (or your terminal, if you start it from there) may use the microphone. Allow it. If it does not ask, check System Settings > Privacy & Security > Microphone.
+
+If you prefer to run it from Terminal: `.venv/bin/python -m reaper_voice.main --voice` (hold right Option to talk; this needs the Input Monitoring permission for your terminal), or `--ptt enter` (Enter to start, Enter to stop).
+
+## Things you can say
+
+- "play", "stop", "record", "undo", "redo", "save"
+- "mute the snare", "solo the bass", "arm the kick"
+- "turn the vocal down 2 dB", "bass plus 1.5", "pan the guitar left"
+- "add a compressor to the bass", "add pro q to the vocal", "high pass the guitar at 100"
+- "add a reverb send on the snare", "make a reverb bus from the snares"
+- "save as a template", "save with today's date"
+- "loop the chorus", "go to marker verse two", "add a marker called bridge"
+- "tighten the doubles", "level the vocal", "take the breaths down"
+
+Track names are matched by sound and by role: "snare" finds `Snare Top`, "the guitars" finds the guitar group.
+
+## Tools
+
+The LLM can call these. Each is a named operation, not free text.
+
+| Group | Tools |
+|---|---|
+| Core | `transport_control` `set_track_state` `set_track_volume_db` `adjust_volume_db` `set_track_pan` `manage_marker` `edit_action` `get_project_summary` `add_fx` `add_eq_band` `set_fx_param` `record_arm` `record_control` `delete_last_recording` `set_metronome` `save_project_template` `save_project_as` `plan_fx_copy` `organize_tracks` `select_tracks` `list_tracks` |
+| Session | `get_info` `where_is_input` `set_send` `fx_enable` `set_fx_mix` `set_loop` `goto` `create_track` `rename_track` `color_track` `clear_states` `set_track_phase_width` `setup_sidechain` |
+| Buses, presets, render | `make_fx_bus` `make_mono` `browse_presets` `render_audio` `render_setup` |
+| Audio analysis | `level_items` `fix_breaths` `find_resonances` `align_doubles` `align_mics` |
+| MIDI and timing | `edit_midi_velocity` `edit_midi_timing` `quantize_audio` |
+
+## Undo and confirm
+
+- Every change is one REAPER undo step. Say "undo" or press Cmd+Z.
+- Big changes ask first. A move of more than 6 dB, a change to more than 8 tracks, and bulk jobs (organise, copy FX between projects, render) are described, then wait for "yes" or "no". The question expires after 15 s (30 s for the long ones). Silence means no.
+- Throwing away a take longer than 10 s (`stop_discard`) needs a yes.
+- Recorded audio files are never deleted. Only items are removed, and undo brings them back.
+- `save_as` and `save_template` never overwrite an existing file.
+- Limits are in `config.toml` (`big_move_db`, `bulk_track_limit`, `confirm_timeout_s`).
+
+## Your plugins
+
+On install, and any time later:
+
+```
+.venv/bin/python -m reaper_voice.setup.scan_plugins
+```
+
+It reads REAPER's plugin caches and the list of recently used plugins. It never writes into REAPER's folder. It builds spoken names ("pro q", "one one seven six") and a go-to plugin for each of EQ, compressor, limiter, de-esser, gate, saturation, reverb, delay and pitch. Order of preference: plugins you used recently, then a known-good list (FabFilter, Waves, free third-party), then the stock Rea* plugin. Results go to `~/.reaper_voice/aliases.toml` and `~/.reaper_voice/fx_defaults.toml`.
+
+If you edit those files, remove the first line (`# generated by ...`). The scan then writes `<name>.scanned` next to yours and leaves your file alone.
+
+Load order: repo defaults (`data/`, `config.toml`) first, then your files in `~/.reaper_voice`, which win. Tables merge key by key. Lists in your file replace the repo's list. Set `fx_default_style = "stock"` in `~/.reaper_voice/config.toml` to always get the stock plugin.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| Your data (aliases, defaults, config overrides, logs, presets, plans) | `~/.reaper_voice` (change with `REAPER_VOICE_HOME`) |
+| Log of the voice loop | `~/.reaper_voice/logs/voice.log` |
+| Lua scripts | REAPER's resource folder, `Scripts/` |
+| Bridge spool folder | `Scripts/reaper_voice_spool/` |
+| What `install.sh` added | `~/.reaper_voice/install_manifest.json` |
+
+## Limits
+
+- It cannot hear. It reads project state, not audio, except the tools that analyse files on disk (level, breaths, resonances, alignment). It does not know if something sounds good.
+- The small local model gets confused by long or vague requests. Short commands work best.
+- It does not edit FX parameters it cannot read by name. Parameters of plugins that do not expose them are not reachable.
+- The scripts are unsigned and not in ReaPack's default repos.
+- Apple Silicon and macOS only. Tested with REAPER 7.5x.
+- Intel-only plugins (some Waves VST2 shells, iZotope Ozone 9) are avoided by default and need a spoken yes.
+- Speech to text can mishear plugin names. Add your own spoken forms to `~/.reaper_voice/aliases.toml`.
+
+## Uninstall
+
+```
+./install.sh --uninstall
+```
+
+It shows the list first and asks. It removes only what `install.sh` added: the Lua scripts, the `__startup.lua` line and the action-list lines. If REAPER is open it cannot edit the action list: quit REAPER and run it again. Your data in `~/.reaper_voice`, the `.venv` and the `.bak-*` copies stay. Delete them yourself if you want them gone.
+
+## ReaPack
+
+`index.xml` in this repo is a ReaPack index for the five Lua scripts. Add the raw URL of `index.xml` in REAPER under Extensions > ReaPack > Import repositories. This installs only the Lua side. The Python side (speech, LLM, tools) still needs `./install.sh`. The repo is public but has no license, so ReaPack users get the scripts on the terms in the first paragraph above.
+
+## Privacy
+
+Everything runs on your Mac. Audio is processed by Whisper on your machine. The LLM runs in your local Ollama. The only downloads are the models (from Hugging Face and Ollama) and Python packages. The last clip you spoke is kept as `~/.reaper_voice/logs/last_clip.wav` for debugging and is overwritten each time. Logs hold what it heard and what it did. Delete the folder `~/.reaper_voice/logs` any time.
+
+## Tests
+
+```
+.venv/bin/python -m pytest -q -m "not llm and not stt"
+```
+
+Tests use a fake REAPER and a temporary data folder. They never touch your REAPER or `~/.reaper_voice`. Tests marked `llm` need Ollama running. Tests marked `stt` need the speech model downloaded.

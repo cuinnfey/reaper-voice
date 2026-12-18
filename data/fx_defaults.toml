@@ -1,0 +1,68 @@
+# Per-FX param maps. NOT yet validated against a live ReaEQ (phase 4 task).
+[ReaEQ]
+installed = true
+[ReaEQ.bands]
+highpass = { freq_hz = 80, slope_db_oct = 12 }
+lowpass = { freq_hz = 12000, slope_db_oct = 12 }
+lowshelf = { freq_hz = 100, gain_db = 0 }
+highshelf = { freq_hz = 8000, gain_db = 0 }
+band = { freq_hz = 1000, gain_db = 0, q = 1.0 }
+notch = { freq_hz = 1000, q = 4.0 }
+# spoken param -> [band_type, param kind]
+[ReaEQ.aliases]
+"high pass freq" = ["highpass", "Freq"]
+"high pass frequency" = ["highpass", "Freq"]
+"high pass" = ["highpass", "Freq"]
+"hpf" = ["highpass", "Freq"]
+"low cut" = ["highpass", "Freq"]
+"low pass freq" = ["lowpass", "Freq"]
+"low pass" = ["lowpass", "Freq"]
+"lpf" = ["lowpass", "Freq"]
+"high cut" = ["lowpass", "Freq"]
+
+# ---------------------------------------------------------------------------------------------
+# Plugin choice. Edit this file to change what "add an EQ" gives you. Lists try each name in order and
+# use the first one that is installed; then category_stock. Set fx_default_style = "stock" in config.toml
+# to skip category_default and always use the stock plugin.
+# ---------------------------------------------------------------------------------------------
+[category_words]
+eq = ["eq", "equalizer", "equaliser"]
+compressor = ["comp", "compressor"]
+limiter = ["limiter", "limit"]
+deesser = ["de esser", "deesser", "d esser"]
+gate = ["gate", "noise gate"]
+saturation = ["saturation", "saturator", "distortion"]
+reverb = ["reverb", "verb"]
+delay = ["delay", "echo"]
+pitch = ["pitch", "pitch shifter", "auto tune"]
+
+[category_default]
+# Empty on purpose: "add an EQ" gives the stock Rea* plugin. python -m reaper_voice.setup.scan_plugins fills
+# ~/.reaper_voice/fx_defaults.toml with plugins you actually use; that file wins over this one.
+eq = []
+compressor = []
+limiter = []
+deesser = []
+gate = []
+saturation = []
+reverb = []
+delay = []
+pitch = []
+
+[category_stock]
+eq = "ReaEQ"
+compressor = "ReaComp"
+limiter = "ReaLimit"
+gate = "ReaGate"
+reverb = "ReaVerbate"
+delay = "ReaDelay"
+pitch = "ReaPitch"
+
+# Names that need a spoken yes before they are inserted: Intel-only, licence dialogs .
+[ask_first]
+patterns = ["^Ozone", "^Relay$", "Tonal Balance", "^StudioRack", "360"]
+
+# Binaries that are x86_64 only. Prefer rule: VST3 > AU > VST2, and these last (when REAPER runs arm64).
+# Waves VST2 is handled in code (vendor Waves + format VST).
+[arch]
+intel_only = ["^Ozone", "^Relay$", "Tonal Balance"]

@@ -1,0 +1,237 @@
+# ReaScript calls used by reaper_voice_bridge.lua
+
+Checked against the official ReaScript API page, https://www.reaper.fm/sdk/reascript/reascripthelp.html (fetched 2026-12-17).
+Each line is the Lua signature from that page. A test (`tests/test_lua_bridge.py`) fails if the script calls a function that is not listed here, or this list has one the script does not call.
+Convention: where the page shows a function that returns a string (for example `TrackFX_GetFXName`), the script also passes an empty string as the last argument. Older REAPER builds need it; newer ones ignore the extra argument.
+
+The page documents signatures, not behaviour. Notes under a call say what is not confirmed. Calls marked unverified have not been checked in a live REAPER.
+
+- `reaper.AddProjectMarker2(...)` integer reaper.AddProjectMarker2(ReaProject proj, boolean isrgn, number pos, number rgnend, string name, integer wantidx, integer color)
+  - Note: Docs mark it discouraged.
+- `reaper.CSurf_OnPause(...)` reaper.CSurf_OnPause()
+  - Note: Docs give no description. Treated as the Pause button.
+- `reaper.CSurf_OnPlay(...)` reaper.CSurf_OnPlay()
+  - Note: Docs give no description. Treated as the Play button.
+- `reaper.CSurf_OnRecord(...)` reaper.CSurf_OnRecord()
+  - Note: Docs give no description. Treated as the Record button. The script only calls it when not already recording.
+- `reaper.CSurf_OnStop(...)` reaper.CSurf_OnStop()
+  - Note: Docs give no description. Treated as the Stop button.
+- `reaper.ColorFromNative(...)` integer r, integer g, integer b = reaper.ColorFromNative(integer col)
+- `reaper.ColorToNative(...)` integer reaper.ColorToNative(integer r, integer g, integer b)
+- `reaper.CountMediaItems(...)` integer reaper.CountMediaItems(ReaProject proj)
+- `reaper.CountTrackMediaItems(...)` integer reaper.CountTrackMediaItems(MediaTrack track)
+- `reaper.CountTracks(...)` integer reaper.CountTracks(ReaProject proj)
+- `reaper.DeleteProjectMarker(...)` boolean reaper.DeleteProjectMarker(ReaProject proj, integer markrgnindexnumber, boolean isrgn)
+  - Note: Docs: markrgnindexnumber is the number returned by EnumProjectMarkers3, not the enumeration index.
+- `reaper.DeleteTrackMediaItem(...)` boolean reaper.DeleteTrackMediaItem(MediaTrack tr, MediaItem it)
+- `reaper.EnumInstalledFX(...)` boolean retval, string name, string ident = reaper.EnumInstalledFX(integer index)
+- `reaper.EnumProjectMarkers3(...)` integer retval, boolean isrgn, number pos, number rgnend, string name, integer markrgnindexnumber, integer color = reaper.EnumProjectMarkers3(ReaProject proj, integer idx)
+  - Note: Docs do not say what retval is at the end. Code treats retval 0 as the end. UNVERIFIED. Marked 'discouraged' in docs.
+- `reaper.EnumProjects(...)` ReaProject retval, optional string projfn = reaper.EnumProjects(integer idx)
+- `reaper.EnumerateFiles(...)` string reaper.EnumerateFiles(string path, integer fileindex)
+  - Note: Docs: fileindex -1 forces a directory re-read.
+- `reaper.GetAppVersion(...)` string reaper.GetAppVersion()
+- `reaper.GetCursorPosition(...)` number reaper.GetCursorPosition()
+- `reaper.GetExtState(...)` string reaper.GetExtState(string section, string key)
+- `reaper.GetLastTouchedFX(...)` boolean retval, integer tracknumber, integer fxnumber, integer paramnumber = reaper.GetLastTouchedFX()
+  - Note: Docs mark it deprecated (see GetTouchedOrFocusedFX).
+- `reaper.GetMediaItem(...)` MediaItem reaper.GetMediaItem(ReaProject proj, integer itemidx)
+- `reaper.GetMediaItemInfo_Value(...)` number reaper.GetMediaItemInfo_Value(MediaItem item, string parmname)
+- `reaper.GetMediaItemTrack(...)` MediaTrack reaper.GetMediaItemTrack(MediaItem item)
+- `reaper.GetMediaTrackInfo_Value(...)` number reaper.GetMediaTrackInfo_Value(MediaTrack tr, string parmname)
+- `reaper.GetPlayPosition(...)` number reaper.GetPlayPosition()
+- `reaper.GetPlayState(...)` integer reaper.GetPlayState()
+  - Note: Docs: &1 playing, &2 paused, &4 recording.
+- `reaper.GetProjectLength(...)` number reaper.GetProjectLength(ReaProject proj)
+- `reaper.GetProjectName(...)` string buf = reaper.GetProjectName(ReaProject proj)
+- `reaper.GetResourcePath(...)` string reaper.GetResourcePath()
+- `reaper.GetSetMediaItemInfo_String(...)` boolean retval, string stringNeedBig = reaper.GetSetMediaItemInfo_String(MediaItem item, string parmname, string stringNeedBig, boolean setNewValue)
+- `reaper.GetSetMediaTrackInfo_String(...)` boolean retval, string stringNeedBig = reaper.GetSetMediaTrackInfo_String(MediaTrack tr, string parmname, string stringNeedBig, boolean setNewValue)
+- `reaper.GetSetRepeat(...)` integer reaper.GetSetRepeat(integer val)
+  - Note: Docs: -1 query, 0 clear, 1 set, >1 toggle. Returns the new value.
+- `reaper.GetToggleCommandState(...)` integer reaper.GetToggleCommandState(integer command_id)
+- `reaper.GetTrack(...)` MediaTrack reaper.GetTrack(ReaProject proj, integer trackidx)
+- `reaper.GetTrackGUID(...)` string GUID = reaper.GetTrackGUID(MediaTrack tr)
+- `reaper.GetTrackMediaItem(...)` MediaItem reaper.GetTrackMediaItem(MediaTrack tr, integer itemidx)
+- `reaper.GetTrackStateChunk(...)` boolean retval, string str = reaper.GetTrackStateChunk(MediaTrack track, string str, boolean isundo)
+- `reaper.InsertTrackAtIndex(...)` reaper.InsertTrackAtIndex(integer idx, boolean wantDefaults)
+- `reaper.IsMediaItemSelected(...)` boolean reaper.IsMediaItemSelected(MediaItem item)
+- `reaper.Main_OnCommand(...)` reaper.Main_OnCommand(integer command, integer flag)
+- `reaper.Main_SaveProject(...)` reaper.Main_SaveProject(ReaProject proj, boolean forceSaveAsIn)
+- `reaper.Main_SaveProjectEx(...)` reaper.Main_SaveProjectEx(ReaProject proj, string filename, integer options)
+  - Note: Docs: options &8 sets the project's new filename. Options 0 writes a copy and keeps the current path.
+- `reaper.Main_openProject(...)` reaper.Main_openProject(string name)
+  - Note: Docs: prefix 'noprompt:' skips the save prompt.
+- `reaper.PreventUIRefresh(...)` reaper.PreventUIRefresh(integer prevent_count)
+- `reaper.RecursiveCreateDirectory(...)` integer reaper.RecursiveCreateDirectory(string path, integer ignored)
+- `reaper.ReorderSelectedTracks(...)` boolean reaper.ReorderSelectedTracks(integer beforeTrackIdx, integer makePrevFolder)
+  - Note: Docs: moves selected tracks 'immediately above track specified by index beforeTrackIdx'. Index base (0) assumed to match GetTrack. UNVERIFIED.
+- `reaper.SectionFromUniqueID(...)` KbdSectionInfo reaper.SectionFromUniqueID(integer uniqueID)
+  - Note: Section id 0 = Main section (idiom from community scripts; not stated on the doc page). UNVERIFIED.
+- `reaper.SetEditCurPos(...)` reaper.SetEditCurPos(number time, boolean moveview, boolean seekplay)
+- `reaper.SetExtState(...)` reaper.SetExtState(string section, string key, string value, boolean persist)
+- `reaper.SetMediaTrackInfo_Value(...)` boolean reaper.SetMediaTrackInfo_Value(MediaTrack tr, string parmname, number newvalue)
+- `reaper.SetProjectMarker3(...)` boolean reaper.SetProjectMarker3(ReaProject proj, integer markrgnindexnumber, boolean isrgn, number pos, number rgnend, string name, integer color)
+  - Note: Docs mark it discouraged.
+- `reaper.SetTrackSelected(...)` reaper.SetTrackSelected(MediaTrack track, boolean selected)
+- `reaper.SetTrackStateChunk(...)` boolean reaper.SetTrackStateChunk(MediaTrack track, string str, boolean isundo)
+- `reaper.ShowConsoleMsg(...)` reaper.ShowConsoleMsg(string msg)
+- `reaper.SplitMediaItem(...)` MediaItem reaper.SplitMediaItem(MediaItem item, number position)
+- `reaper.TrackFX_AddByName(...)` integer reaper.TrackFX_AddByName(MediaTrack track, string fxname, boolean recFX, integer instantiate)
+  - Note: Docs: instantiate <= -1000 gives the insert position (-1000 = first). -1 = always add at the end. Returns -1 on failure.
+- `reaper.TrackFX_CopyToTrack(...)` reaper.TrackFX_CopyToTrack(MediaTrack src_track, integer src_fx, MediaTrack dest_track, integer dest_fx, boolean is_move)
+  - Note: Docs do not say whether it works between projects. Script verifies the FX count and falls back to track state chunks.
+- `reaper.TrackFX_Delete(...)` boolean reaper.TrackFX_Delete(MediaTrack track, integer fx)
+- `reaper.TrackFX_FormatParamValueNormalized(...)` boolean retval, string buf = reaper.TrackFX_FormatParamValueNormalized(MediaTrack track, integer fx, integer param, number value)
+  - Note: Docs: only works with FX that support Cockos VST extensions. Script falls back to set, read, restore.
+- `reaper.TrackFX_GetCount(...)` integer reaper.TrackFX_GetCount(MediaTrack track)
+- `reaper.TrackFX_GetFXName(...)` boolean retval, string buf = reaper.TrackFX_GetFXName(MediaTrack track, integer fx)
+- `reaper.TrackFX_GetFormattedParamValue(...)` boolean retval, string buf = reaper.TrackFX_GetFormattedParamValue(MediaTrack track, integer fx, integer param)
+- `reaper.TrackFX_GetNamedConfigParm(...)` boolean retval, string buf = reaper.TrackFX_GetNamedConfigParm(MediaTrack track, integer fx, string parmname)
+- `reaper.TrackFX_GetNumParams(...)` integer reaper.TrackFX_GetNumParams(MediaTrack track, integer fx)
+- `reaper.TrackFX_GetParamName(...)` boolean retval, string buf = reaper.TrackFX_GetParamName(MediaTrack track, integer fx, integer param)
+- `reaper.TrackFX_GetParamNormalized(...)` number reaper.TrackFX_GetParamNormalized(MediaTrack track, integer fx, integer param)
+- `reaper.TrackFX_SetNamedConfigParm(...)` boolean reaper.TrackFX_SetNamedConfigParm(MediaTrack track, integer fx, string parmname, string value)
+- `reaper.TrackFX_SetParamNormalized(...)` boolean reaper.TrackFX_SetParamNormalized(MediaTrack track, integer fx, integer param, number value)
+- `reaper.TrackFX_SetPreset(...)` boolean reaper.TrackFX_SetPreset(MediaTrack track, integer fx, string presetname)
+- `reaper.TrackFX_Show(...)` reaper.TrackFX_Show(MediaTrack track, integer index, integer showFlag)
+- `reaper.TrackList_AdjustWindows(...)` reaper.TrackList_AdjustWindows(boolean isMinor)
+- `reaper.Undo_BeginBlock2(...)` reaper.Undo_BeginBlock2(ReaProject proj)
+- `reaper.Undo_DoRedo2(...)` integer reaper.Undo_DoRedo2(ReaProject proj)
+  - Note: Docs: returns nonzero on success (same as Undo_DoUndo2).
+- `reaper.Undo_DoUndo2(...)` integer reaper.Undo_DoUndo2(ReaProject proj)
+  - Note: Docs: returns nonzero on success. The script compares with 0 (0 is truthy in Lua).
+- `reaper.Undo_EndBlock2(...)` reaper.Undo_EndBlock2(ReaProject proj, string descchange, integer extraflags)
+- `reaper.UpdateArrange(...)` reaper.UpdateArrange()
+- `reaper.atexit(...)` reaper.atexit(function)
+- `reaper.defer(...)` reaper.defer(function)
+- `reaper.file_exists(...)` boolean reaper.file_exists(string path)
+- `reaper.kbd_enumerateActions(...)` integer retval, string name = reaper.kbd_enumerateActions(KbdSectionInfo section, integer idx)
+  - Note: Docs give only the signature. Used as the common idiom: returns the command id (0 at the end) and the action name. UNVERIFIED semantics.
+- `reaper.kbd_getTextFromCmd(...)` string reaper.kbd_getTextFromCmd(integer cmd, KbdSectionInfo section)
+- `reaper.set_action_options(...)` reaper.set_action_options(flag)
+  - Note: Docs: flag&1 = script auto-terminates if launched again while running.
+- `reaper.time_precise(...)` number reaper.time_precise()
+- `reaper.GetTrackNumSends(...)` integer reaper.GetTrackNumSends(MediaTrack tr, integer category)
+- `reaper.GetTrackSendName(...)` boolean retval, string buf = reaper.GetTrackSendName(MediaTrack track, integer send_index)
+- `reaper.GetTrackSendInfo_Value(...)` number reaper.GetTrackSendInfo_Value(MediaTrack tr, integer category, integer sendidx, string parmname)
+  - Note: `P_DESTTRACK` is documented as a MediaTrack pointer; the script falls back to matching the send name if a number comes back. UNVERIFIED on 7.58.
+- `reaper.SetTrackSendInfo_Value(...)` boolean reaper.SetTrackSendInfo_Value(MediaTrack tr, integer category, integer sendidx, string parmname, number newvalue)
+- `reaper.CreateTrackSend(...)` integer reaper.CreateTrackSend(MediaTrack tr, MediaTrack desttrIn)
+- `reaper.TrackFX_GetEnabled(...)` boolean reaper.TrackFX_GetEnabled(MediaTrack track, integer fx)
+- `reaper.TrackFX_SetEnabled(...)` reaper.TrackFX_SetEnabled(MediaTrack track, integer fx, boolean enabled)
+- `reaper.TrackFX_GetOffline(...)` boolean reaper.TrackFX_GetOffline(MediaTrack track, integer fx)
+- `reaper.GetSet_LoopTimeRange2(...)` number start, number end = reaper.GetSet_LoopTimeRange2(ReaProject proj, boolean isSet, boolean isLoop, number start, number end, boolean allowautoseek)
+- `reaper.GetSetRepeatEx(...)` integer reaper.GetSetRepeatEx(ReaProject proj, integer val)
+- `reaper.parse_timestr_pos(...)` number reaper.parse_timestr_pos(string buf, integer modeoverride)
+  - Note: used as parse_timestr_pos('5.1.0', 2) (mode 2 = measures.beats). The page shows the mode list, not this string format. UNVERIFIED.
+- `reaper.SetEditCurPos2(...)` reaper.SetEditCurPos2(ReaProject proj, number time, boolean moveview, boolean seekplay)
+- `reaper.TimeMap2_timeToBeats(...)` number retval, optional integer measures, optional integer cml, optional number fullbeats, optional integer cdenom = reaper.TimeMap2_timeToBeats(ReaProject proj, number tpos)
+- `reaper.TimeMap2_beatsToTime(...)` number reaper.TimeMap2_beatsToTime(ReaProject proj, number tpos, optional integer measuresIn)
+- `reaper.SoloAllTracks(...)` reaper.SoloAllTracks(integer solo)
+- `reaper.MuteAllTracks(...)` reaper.MuteAllTracks(boolean mute)
+- `reaper.ClearAllRecArmed(...)` reaper.ClearAllRecArmed()
+- `reaper.TrackFX_GetParamFromIdent(...)` integer reaper.TrackFX_GetParamFromIdent(MediaTrack track, integer fx, string ident_str)
+  - Note: ':wet' is listed on the page. Whether normalized 0..1 equals 0..100 percent is UNVERIFIED.
+- `reaper.GetTrackAutomationMode(...)` integer reaper.GetTrackAutomationMode(MediaTrack tr)
+- `reaper.GetInputChannelName(...)` string reaper.GetInputChannelName(integer channelIndex)
+- `reaper.GetAudioDeviceInfo(...)` boolean retval, string desc = reaper.GetAudioDeviceInfo(string attribute)
+- `reaper.TimeMap_GetTimeSigAtTime(...)` integer timesig_num, integer timesig_denom, number tempo = reaper.TimeMap_GetTimeSigAtTime(ReaProject proj, number time)
+- `reaper.Master_GetTempo(...)` number reaper.Master_GetTempo()
+- `reaper.GetActiveTake(...)` MediaItem_Take reaper.GetActiveTake(MediaItem item)
+- `reaper.GetMediaItemTake_Source(...)` PCM_source reaper.GetMediaItemTake_Source(MediaItem_Take take)
+- `reaper.GetMediaSourceNumChannels(...)` integer reaper.GetMediaSourceNumChannels(PCM_source source)
+- `reaper.TrackFX_GetIOSize(...)` integer retval, integer inputPins, integer outputPins = reaper.TrackFX_GetIOSize(MediaTrack track, integer fx)
+- `reaper.TrackFX_SetPinMappings(...)` boolean reaper.TrackFX_SetPinMappings(MediaTrack tr, integer fx, integer isoutput, integer pin, integer low32bits, integer hi32bits)
+- `reaper.TrackFX_GetPinMappings(...)` number low32bits, number hi32bits = reaper.TrackFX_GetPinMappings(MediaTrack tr, integer fx, integer isoutput, integer pin)
+- `reaper.Track_GetPeakInfo(...)` number reaper.Track_GetPeakInfo(MediaTrack track, integer channel)
+- `reaper.Track_GetPeakHoldDB(...)` number reaper.Track_GetPeakHoldDB(MediaTrack track, integer channel, boolean clear)
+- `reaper.IsProjectDirty(...)` integer reaper.IsProjectDirty(ReaProject proj)
+  - Note: bitmask bit n = track channel n+1. Returns false if the plugin does not support it. UNVERIFIED which plugins accept it.
+
+## Batch 2 part 1 (bridge 0.3.0-batch2a)
+
+- `reaper.GetTrackEnvelopeByName(...)` TrackEnvelope reaper.GetTrackEnvelopeByName(MediaTrack track, string envname)
+  - Note: UNVERIFIED whether it returns the "Volume" envelope when it has never been shown. The probe (smoke step 41) toggles it visible by action name and tries again.
+- `reaper.GetSetEnvelopeInfo_String(...)` boolean retval, string stringNeedBig = reaper.GetSetEnvelopeInfo_String(TrackEnvelope env, string parmname, string stringNeedBig, boolean setNewValue)
+  - Note: ACTIVE is "0" or "1" per the page.
+- `reaper.CountEnvelopePointsEx(...)` integer reaper.CountEnvelopePointsEx(TrackEnvelope envelope, integer autoitem_idx)
+  - Note: autoitem_idx -1 is the envelope itself, 0 and up are automation items.
+- `reaper.CountAutomationItems(...)` integer reaper.CountAutomationItems(TrackEnvelope env)
+- `reaper.GetEnvelopePointEx(...)` boolean retval, number time, number value, integer shape, number tension, boolean selected = reaper.GetEnvelopePointEx(TrackEnvelope envelope, integer autoitem_idx, integer ptidx)
+- `reaper.SetEnvelopePointEx(...)` boolean reaper.SetEnvelopePointEx(TrackEnvelope envelope, integer autoitem_idx, integer ptidx, optional number timeIn, optional number valueIn, optional integer shapeIn, optional number tensionIn, optional boolean selectedIn, optional boolean noSortIn)
+- `reaper.Envelope_SortPointsEx(...)` boolean reaper.Envelope_SortPointsEx(TrackEnvelope envelope, integer autoitem_idx)
+- `reaper.GetEnvelopeScalingMode(...)` integer reaper.GetEnvelopeScalingMode(TrackEnvelope env)
+- `reaper.ScaleFromEnvelopeMode(...)` number reaper.ScaleFromEnvelopeMode(integer scaling_mode, number val)
+- `reaper.ScaleToEnvelopeMode(...)` number reaper.ScaleToEnvelopeMode(integer scaling_mode, number val)
+- `reaper.InsertEnvelopePointEx(...)` boolean reaper.InsertEnvelopePointEx(TrackEnvelope envelope, integer autoitem_idx, number time, number value, integer shape, number tension, boolean selected, optional boolean noSortIn)
+  - Note: probe only.
+- `reaper.GetTrackUIVolPan(...)` boolean retval, number volume, number pan = reaper.GetTrackUIVolPan(MediaTrack track)
+  - Note: probe only. UNVERIFIED that it includes the envelope's effect.
+- `reaper.Envelope_Evaluate(...)` integer retval, number value, number dVdS, number ddVdS, number dddVdS = reaper.Envelope_Evaluate(TrackEnvelope envelope, number time, number samplerate, integer samplesRequested)
+  - Note: probe only.
+- `reaper.DeleteTrack(...)` reaper.DeleteTrack(MediaTrack tr)
+  - Note: probe only (deletes its own scratch track).
+- `reaper.SetOnlyTrackSelected(...)` reaper.SetOnlyTrackSelected(MediaTrack track)
+  - Note: probe only. The selection is restored afterwards.
+- `reaper.SetMediaItemTakeInfo_Value(...)` boolean reaper.SetMediaItemTakeInfo_Value(MediaItem_Take take, string parmname, number newvalue)
+  - Note: I_CHANMODE: 0 normal, 1 reverse stereo, 2 downmix to mono, 3 left, 4 right (page text for take info).
+- `reaper.get_config_var_string(...)` boolean retval, string buf = reaper.get_config_var_string(string name)
+  - Note: "panlaw" as the config name is UNVERIFIED (probe P5). On failure the tool uses 0.707 and says so.
+- `reaper.TrackFX_GetPresetIndex(...)` integer retval, integer numberOfPresets = reaper.TrackFX_GetPresetIndex(MediaTrack track, integer fx)
+- `reaper.TrackFX_GetPreset(...)` boolean retval, string presetname = reaper.TrackFX_GetPreset(MediaTrack track, integer fx)
+  - Note: name of the current preset. Empty when the parameters were changed.
+- `reaper.TrackFX_SetPresetByIndex(...)` boolean reaper.TrackFX_SetPresetByIndex(MediaTrack track, integer fx, integer idx)
+- `reaper.TrackFX_NavigatePresets(...)` boolean reaper.TrackFX_NavigatePresets(MediaTrack track, integer fx, integer presetmove)
+  - Note: only used when no preset is current (index below 0). Whether presets wrap is not stated, so the script wraps itself.
+- `reaper.GetSetProjectInfo(...)` number reaper.GetSetProjectInfo(ReaProject project, string desc, number value, boolean is_set)
+  - Note: RENDER_* keys, listed on the page.
+- `reaper.GetSetProjectInfo_String(...)` boolean retval, string valuestrNeedBig = reaper.GetSetProjectInfo_String(ReaProject project, string desc, string valuestrNeedBig, boolean is_set)
+  - Note: RENDER_FILE, RENDER_PATTERN, RENDER_FORMAT, RENDER_TARGETS (semicolon separated), RENDER_STATS, RENDER_STATS_SUMMARY.
+- `reaper.CountProjectMarkers(...)` integer retval, integer num_markers, integer num_regions = reaper.CountProjectMarkers(ReaProject proj)
+
+## Batch 2 part 2 (bridge 0.4.0-batch2b)
+
+- `reaper.GetMediaItemTakeInfo_Value(...)` number reaper.GetMediaItemTakeInfo_Value(MediaItem_Take take, string parmname)
+- `reaper.SetMediaItemInfo_Value(...)` boolean reaper.SetMediaItemInfo_Value(MediaItem item, string parmname, number newvalue)
+  - Note: D_POSITION, D_LENGTH, D_VOL (linear, 1 = 0 dB), D_FADEINLEN, D_FADEOUTLEN.
+- `reaper.GetSetMediaItemTakeInfo_String(...)` boolean retval, string stringNeedBig = reaper.GetSetMediaItemTakeInfo_String(MediaItem_Take tk, string parmname, string stringNeedBig, boolean setNewValue)
+  - Note: GUID, read only here.
+- `reaper.GetMediaSourceFileName(...)` string filenamebuf = reaper.GetMediaSourceFileName(PCM_source source)
+  - Note: in-project MIDI sources have no file name. The Python side skips them.
+- `reaper.GetMediaSourceType(...)` string typebuf = reaper.GetMediaSourceType(PCM_source source)
+- `reaper.GetMediaSourceSampleRate(...)` integer reaper.GetMediaSourceSampleRate(PCM_source source)
+- `reaper.GetTakeNumStretchMarkers(...)` integer reaper.GetTakeNumStretchMarkers(MediaItem_Take take)
+- `reaper.TakeFX_GetCount(...)` integer reaper.TakeFX_GetCount(MediaItem_Take take)
+- `reaper.PCM_Source_GetSectionInfo(...)` boolean retval, number offs, number len, boolean rev = reaper.PCM_Source_GetSectionInfo(PCM_source src)
+  - Note: a section or reversed source is skipped by the analysis. UNVERIFIED what it returns for a plain file source (assumed false).
+- `reaper.SetProjExtState(...)` integer reaper.SetProjExtState(ReaProject proj, string extname, string key, string value)
+- `reaper.GetProjExtState(...)` integer retval, string val = reaper.GetProjExtState(ReaProject proj, string extname, string key)
+  - Note: retval above 0 is taken to mean the key exists. UNVERIFIED.
+- `reaper.RemoveTrackSend(...)` boolean reaper.RemoveTrackSend(MediaTrack tr, integer category, integer sendidx)
+  - Note: used only to take back a send that setup_sidechain created itself when a later step refuses.
+- `reaper.Undo_CanUndo2(...)` string reaper.Undo_CanUndo2(ReaProject proj)
+  - Note: returns the description of the next undo action, or nil. Read only.
+
+## Batch 2 part 3 (bridge 0.5.0-batch2c)
+
+- `reaper.MIDI_CountEvts(...)` integer retval, integer notecnt, integer ccevtcnt, integer textsyxevtcnt = reaper.MIDI_CountEvts(MediaItem_Take take)
+- `reaper.MIDI_GetNote(...)` boolean retval, boolean selected, boolean muted, number startppqpos, number endppqpos, integer chan, integer pitch, integer vel = reaper.MIDI_GetNote(MediaItem_Take take, integer noteidx)
+- `reaper.MIDI_SetNote(...)` boolean reaper.MIDI_SetNote(MediaItem_Take take, integer noteidx, optional boolean selectedIn, optional boolean mutedIn, optional number startppqposIn, optional number endppqposIn, optional integer chanIn, optional integer pitchIn, optional integer velIn, optional boolean noSortIn)
+  - Note: nil for an argument leaves that field as it is (page: "optional"). UNVERIFIED that nil works for every position in Lua.
+- `reaper.MIDI_DeleteNote(...)` boolean reaper.MIDI_DeleteNote(MediaItem_Take take, integer noteidx)
+- `reaper.MIDI_Sort(...)` reaper.MIDI_Sort(MediaItem_Take take)
+- `reaper.MIDI_DisableSort(...)` reaper.MIDI_DisableSort(MediaItem_Take take)
+- `reaper.MIDI_GetPPQPosFromProjQN(...)` number reaper.MIDI_GetPPQPosFromProjQN(MediaItem_Take take, number projqn)
+- `reaper.MIDI_GetProjQNFromPPQPos(...)` number reaper.MIDI_GetProjQNFromPPQPos(MediaItem_Take take, number ppqpos)
+- `reaper.MIDI_GetProjTimeFromPPQPos(...)` number reaper.MIDI_GetProjTimeFromPPQPos(MediaItem_Take take, number ppqpos)
+- `reaper.MIDI_GetPPQPosFromProjTime(...)` number reaper.MIDI_GetPPQPosFromProjTime(MediaItem_Take take, number projtime)
+- `reaper.TakeIsMIDI(...)` boolean reaper.TakeIsMIDI(MediaItem_Take take)
+- `reaper.SetTakeStretchMarker(...)` integer reaper.SetTakeStretchMarker(MediaItem_Take take, integer idx, number pos, optional number srcposIn)
+  - Note: idx -1 adds. pos is in item time (seconds from the item start), srcpos in source seconds. UNVERIFIED how REAPER treats markers placed outside the item.
+- `reaper.CreateNewMIDIItemInProj(...)` MediaItem reaper.CreateNewMIDIItemInProj(MediaTrack track, number starttime, number endtime, optional boolean qnIn)
+  - Note: only used by smoke --auto to make a test clip, which it undoes again.
+- `reaper.MIDI_InsertNote(...)` boolean reaper.MIDI_InsertNote(MediaItem_Take take, boolean selected, boolean muted, number startppqpos, number endppqpos, integer chan, integer pitch, integer vel, optional boolean noSortIn)
+- `reaper.TimeMap2_timeToQN(...)` number reaper.TimeMap2_timeToQN(ReaProject proj, number tpos)
+- `reaper.MarkTrackItemsDirty(...)` reaper.MarkTrackItemsDirty(MediaTrack track, MediaItem item)
+  - Note: after MIDI note edits and a new MIDI item. Live 2026-12-17: without it the undo block recorded nothing.

@@ -1,0 +1,60 @@
+# Defaults. Override with env REAPER_VOICE_<KEY> (upper case) or REAPER_DRY_RUN=1.
+dry_run = false
+# "" = ~/.reaper_voice/logs. Your own overrides go in ~/.reaper_voice/config.toml (same keys), which wins over this file.
+log_dir = ""
+log_level = "INFO"
+
+# LLM: 16 GB machine, so a 3-4B 4-bit model by default. Any Ollama tag works.
+# Larger option: "qwen2.5:7b-instruct". Re-check tags with `ollama list` / ollama.com/library.
+llm_model = "qwen2.5:3b-instruct"
+ollama_host = "http://localhost:11434"
+llm_keep_alive = "30m"
+
+# STT (phase 3). Repos checked on Hugging Face. Others: "mlx-community/whisper-large-v3-turbo" (1.6 GB),
+# "mlx-community/whisper-large-v3-turbo-8bit", "mlx-community/whisper-base.en-mlx".
+whisper_model = "mlx-community/whisper-small.en-mlx"
+whisper_language = "en"
+
+# Audio / push-to-talk. ptt_key: pynput key name (right_option, f13, caps_lock) or one character.
+# MIDI is off unless ptt_midi_note or ptt_midi_cc is >= 0. Empty port = first port.
+sample_rate = 16000
+max_record_s = 15
+# input_device: "" = system default, or any part of the device name ("MacBook Pro Microphone"). Names: python -m sounddevice
+input_device = ""
+# Clips shorter than this (seconds) are ignored without running VAD (a shortcut that fires twice, or a tap).
+min_clip_s = 0.3
+vad_pad_ms = 150
+ptt_key = "right_option"
+ptt_midi_port = ""
+ptt_midi_note = -1
+ptt_midi_cc = -1
+
+# Safety
+confirm_timeout_s = 15
+safe_discard_seconds = 10
+big_move_db = 6
+bulk_track_limit = 8
+volume_min_db = -150
+volume_max_db = 12
+
+# Defaults for EQ and save-as
+hpf_default_hz = 80
+hpf_slope_db_oct = 12
+date_format = "%Y-%m-%d"
+# Saving a project that has no file yet: folder ("" = REAPER's default project path from reaper.ini) and name.
+default_project_dir = ""
+unsaved_project_name = "Untitled"
+# "Add an EQ / compressor / reverb": "taste" uses the plugins in fx_defaults.toml [category_default] (yours in ~/.reaper_voice wins) that are installed; "stock" always uses Rea* plugins.
+fx_default_style = "taste"
+
+# Batch 2. Folder for the preset name cache, favourites and saved render setups ("" = ~/.reaper_voice).
+state_dir = ""
+batch2_confirm_timeout_s = 30
+# Automation modes (0 trim/off, 1 read, 2 touch, 3 write, 4 latch) in which the fader is a trim OVER a volume envelope, so
+# "turn it down 1 dB" may use the fader. Smoke step 41 tells you. [] = always move the envelope points.
+automation_fader_modes = []
+
+# "slightly / a bit / a lot" -> frequency percent, gain dB
+[vague]
+freq_pct = { slightly = 5, bit = 10, lot = 25 }
+gain_db = { slightly = 0.5, bit = 1.0, lot = 3.0 }

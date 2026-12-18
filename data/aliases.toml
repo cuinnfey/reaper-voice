@@ -1,0 +1,70 @@
+# Spoken/short form -> canonical token. Matching is on normalized tokens.
+[tokens]
+sn = "snare"
+snr = "snare"
+bd = "kick"
+kik = "kick"
+oh = "overhead"
+gtr = "guitar"
+git = "guitar"
+vox = "vocal"
+backing = "bv"
+backup = "bv"
+vx = "vocal"
+vocals = "vocal"
+busses = "bus"
+t = "top"
+bot = "bottom"
+btm = "bottom"
+b = "bottom"
+left = "l"
+right = "r"
+
+[stop]
+words = ["the", "a", "an", "track", "tracks", "my"]
+
+# Words that mark a drum-machine or sampled track. Left out of a match unless the user says one of them.
+[machine]
+words = ["tr8s", "tr", "808", "909", "machine", "sample", "samples", "sampled", "programmed"]
+
+# role keyword -> role
+[roles]
+kick = "drums"
+snare = "drums"
+tom = "drums"
+hat = "drums"
+hihat = "drums"
+overhead = "drums"
+room = "drums"
+perc = "drums"
+drum = "drums"
+bass = "bass"
+guitar = "guitars"
+key = "keys"
+keys = "keys"
+piano = "keys"
+synth = "keys"
+vocal = "vocals"
+bv = "vocals"
+bgv = "vocals"
+harmony = "vocals"
+choir = "vocals"
+reverb = "fx"
+delay = "fx"
+fx = "fx"
+bus = "busses"
+return = "busses"
+
+# Category words ("add an EQ") are NOT here: see [category_words] and [category_default] in fx_defaults.toml.
+# Keys are base names (no format, no mono/stereo); the value lists spoken forms. Your own entries go in
+# ~/.reaper_voice/aliases.toml (python -m reaper_voice.setup.scan_plugins writes it for you).
+[fx]
+"ReaEQ" = ["reaeq", "re eq", "ray eq", "reaper eq"]
+"ReaComp" = ["reacomp", "re comp", "ray comp", "reaper compressor"]
+"ReaXcomp" = ["reaxcomp", "multiband", "multiband compressor"]
+"ReaGate" = ["reagate", "re gate", "ray gate"]
+"ReaLimit" = ["realimit", "re limit", "ray limit"]
+"ReaVerbate" = ["reaverbate", "rea verbate"]
+"ReaVerb" = ["reaverb", "convolution reverb", "impulse response"]
+"ReaDelay" = ["readelay", "re delay", "ray delay"]
+"ReaPitch" = ["reapitch", "re pitch", "ray pitch", "pitch shifter"]

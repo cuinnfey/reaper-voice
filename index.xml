@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ReaPack index for the REAPER-side Lua scripts of reaper-voice (reapack-index format, index version 1).
+  This installs ONLY the Lua scripts. The Python side (speech to text, LLM, tools) needs ./install.sh from the repo.
+  All rights reserved: there is no license for this code.
+  Before publishing: replace GITHUB_USER (and the repo name, if it differs) in every <source> URL, then add the
+  raw URL of this file in REAPER: Extensions > ReaPack > Import repositories.
+-->
+<index version="1" name="reaper-voice" commit="main">
+  <category name="Voice control">
+    <reapack name="reaper_voice_bridge.lua" type="script" desc="reaper-voice: bridge between the voice app and REAPER (run once; autostarts)">
+      <version name="0.6.0" author="reaper-voice" time="2026-12-18T00:00:00Z">
+        <changelog>Loader plus core script. The loader reloads the core when it changes, so upgrades need no REAPER restart.</changelog>
+        <source main="main">https://raw.githubusercontent.com/GITHUB_USER/reaper-voice/main/reaper_side/reaper_voice_bridge.lua</source>
+        <source type="script" file="reaper_voice_bridge_core.lua">https://raw.githubusercontent.com/GITHUB_USER/reaper-voice/main/reaper_side/reaper_voice_bridge_core.lua</source>
+      </version>
+    </reapack>
+    <reapack name="reaper_voice_toggle.lua" type="script" desc="reaper-voice: toolbar toggle that starts and stops voice control">
+      <version name="0.6.0" author="reaper-voice" time="2026-12-18T00:00:00Z">
+        <changelog>Reads the repo location from ~/.reaper_voice/repo_path (written by install.sh).</changelog>
+        <source main="main">https://raw.githubusercontent.com/GITHUB_USER/reaper-voice/main/reaper_side/reaper_voice_toggle.lua</source>
+      </version>
+    </reapack>
+    <reapack name="reaper_voice_talk.lua" type="script" desc="reaper-voice: push-to-talk action (give it a shortcut)">
+      <version name="0.6.0" author="reaper-voice" time="2026-12-18T00:00:00Z">
+        <changelog>First press starts listening, second press sends.</changelog>
+        <source main="main">https://raw.githubusercontent.com/GITHUB_USER/reaper-voice/main/reaper_side/reaper_voice_talk.lua</source>
+      </version>
+    </reapack>
+    <reapack name="reaper_voice_hud.lua" type="script" desc="reaper-voice: small window with what was heard and answered">
+      <version name="0.6.0" author="reaper-voice" time="2026-12-18T00:00:00Z">
+        <changelog>Dockable status window.</changelog>
+        <source main="main">https://raw.githubusercontent.com/GITHUB_USER/reaper-voice/main/reaper_side/reaper_voice_hud.lua</source>
+      </version>
+    </reapack>
+  </category>
+</index>

@@ -1,0 +1,100 @@
+{
+ "project": {
+  "guid": "{P-Mix B}",
+  "path": "/Projects/Mix B/Mix B.RPP",
+  "name": "Mix B"
+ },
+ "tracks": [
+  {
+   "guid": "{T0019}",
+   "name": "Kick",
+   "depth": 0,
+   "color": 0,
+   "armed": false,
+   "muted": false,
+   "soloed": false,
+   "vol_db": 0.0,
+   "pan": 0.0,
+   "selected": false,
+   "fx": []
+  },
+  {
+   "guid": "{T0020}",
+   "name": "Snare",
+   "depth": 0,
+   "color": 0,
+   "armed": false,
+   "muted": false,
+   "soloed": false,
+   "vol_db": 0.0,
+   "pan": 0.0,
+   "selected": false,
+   "fx": []
+  },
+  {
+   "guid": "{T0021}",
+   "name": "Tom",
+   "depth": 0,
+   "color": 0,
+   "armed": false,
+   "muted": false,
+   "soloed": false,
+   "vol_db": 0.0,
+   "pan": 0.0,
+   "selected": false,
+   "fx": []
+  },
+  {
+   "guid": "{T0022}",
+   "name": "Overhead",
+   "depth": 0,
+   "color": 0,
+   "armed": false,
+   "muted": false,
+   "soloed": false,
+   "vol_db": 0.0,
+   "pan": 0.0,
+   "selected": false,
+   "fx": []
+  },
+  {
+   "guid": "{T0023}",
+   "name": "Bass",
+   "depth": 0,
+   "color": 0,
+   "armed": false,
+   "muted": false,
+   "soloed": false,
+   "vol_db": 0.0,
+   "pan": 0.0,
+   "selected": false,
+   "fx": []
+  },
+  {
+   "guid": "{T0024}",
+   "name": "Gtr",
+   "depth": 0,
+   "color": 0,
+   "armed": false,
+   "muted": false,
+   "soloed": false,
+   "vol_db": 0.0,
+   "pan": 0.0,
+   "selected": false,
+   "fx": []
+  },
+  {
+   "guid": "{T0025}",
+   "name": "Vox",
+   "depth": 0,
+   "color": 0,
+   "armed": false,
+   "muted": false,
+   "soloed": false,
+   "vol_db": 0.0,
+   "pan": 0.0,
+   "selected": false,
+   "fx": []
+  }
+ ]
+}

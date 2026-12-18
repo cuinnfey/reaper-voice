@@ -1,0 +1,25 @@
+[project]
+name = "reaper-voice"
+version = "0.1.0"
+description = "Local voice control for REAPER: speech to text, a small local LLM and a ReaScript bridge"
+requires-python = ">=3.11"
+dependencies = ["strands-agents", "ollama", "rapidfuzz", "pydantic>=2", "pyyaml"]
+
+[project.optional-dependencies]
+dev = ["pytest", "lupa"]
+audio = ["numpy", "scipy", "soundfile", "sounddevice", "pynput", "mido", "python-rtmidi", "mlx-whisper", "silero-vad", "onnxruntime"]
+
+[project.scripts]
+reaper-voice = "reaper_voice.main:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["stt: runs the real Whisper model (skipped if not downloaded)", "llm: needs a reachable Ollama server with the configured model (skipped otherwise)"]

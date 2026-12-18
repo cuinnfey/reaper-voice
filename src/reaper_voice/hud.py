@@ -1,0 +1,99 @@
+"""What the voice loop shows in REAPER when it runs without a terminal: <spool>/hud.json, read by reaper_voice_hud.lua.
+
+A flat JSON object {ts, status, heard, reply, focus}. status: starting | ready | listening | thinking | error | off.
+Also the pid file (the loop removes its own pid file when it ends) and the macOS permission check for a loop started by
+REAPER: macOS asks about REAPER, not Terminal, for the Microphone and for Input Monitoring."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+MIC_HELP = ("No sound from the microphone. macOS gives the voice loop REAPER's permission: open System Settings > "
+            "Privacy & Security > Microphone, switch REAPER on, quit REAPER (Cmd+Q) and open it again.")
+KEYS_HELP = ("The push-to-talk key is blocked. Either give REAPER Input Monitoring and Accessibility in System Settings > "
+             "Privacy & Security (then restart REAPER), or use the REAPER action 'reaper_voice_talk.lua' as push-to-talk "
+             "(the toggle starts voice with --ptt spool, which needs no permission).")
+
+
+class Hud:
+    def __init__(self, spool: str | Path | None, echo=None):
+        self.dir = Path(spool) if spool else None
+        self.echo = echo                       # e.g. print, for a terminal
+        self.focus = ""                        # "kick in, kick out": what "it" and "them" mean now; shown by the HUD window
+
+    def write(self, status: str, reply: str = "", heard: str = "") -> None:
+        if self.echo:
+            self.echo(f"[{status}] {('heard: ' + repr(heard) + ' | ') if heard else ''}{reply}")
+        if not self.dir:
+            return
+        try:
+            tmp = self.dir / "hud.json.tmp"
+            tmp.write_text(json.dumps({"ts": int(time.time()), "status": status, "heard": heard[:300], "reply": reply[:600], "focus": self.focus[:200]}))
+            os.replace(tmp, self.dir / "hud.json")
+        except OSError:
+            pass
+
+    def drop_pid(self) -> None:
+        """Remove <spool>/voice.pid if it names this process (the toggle wrote it)."""
+        if not self.dir:
+            return
+        p = self.dir / "voice.pid"
+        try:
+            if p.read_text().strip() == str(os.getpid()):
+                p.unlink()
+                (self.dir / "voice.alive").unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+class Liveness:
+    """What the REAPER toggle reads instead of running `ps`: <spool>/voice.alive holds a unix time, rewritten every second
+    from a daemon thread that starts before any model loads. <spool>/voice.stop (written by the toggle) makes this thread
+    clean up and end the process at once with os._exit, so a stop never waits for Whisper or the LLM to unload."""
+
+    def __init__(self, hud: Hud, period_s: float = 1.0, exit_fn=os._exit):
+        self.hud, self.period, self.exit_fn = hud, period_s, exit_fn
+
+    def beat(self) -> bool:
+        """One tick. Returns True when a stop was requested (after cleanup)."""
+        d = self.hud.dir
+        if not d:
+            return False
+        try:
+            if (d / "voice.stop").exists():
+                self.hud.write("off", "Voice control is off.")
+                self.hud.drop_pid()
+                (d / "voice.alive").unlink(missing_ok=True)
+                (d / "voice.stop").unlink(missing_ok=True)
+                return True
+            tmp = d / "voice.alive.tmp"
+            tmp.write_text(str(int(time.time())))
+            os.replace(tmp, d / "voice.alive")
+        except OSError:
+            pass
+        return False
+
+    def start(self) -> None:
+        import threading
+        if not self.hud.dir:
+            return
+        try:
+            (self.hud.dir / "voice.pid").write_text(str(os.getpid()))
+        except OSError:
+            pass
+
+        def run():
+            while True:
+                if self.beat():
+                    self.exit_fn(0)
+                    return
+                time.sleep(self.period)
+        threading.Thread(target=run, name="voice-alive", daemon=True).start()
+
+
+def silent(audio, threshold: float = 1e-6) -> bool:
+    """A clip of pure digital silence means macOS gave us a muted microphone (permission denied), not a quiet room."""
+    import numpy as np
+    return len(audio) > 1600 and float(np.max(np.abs(audio))) < threshold

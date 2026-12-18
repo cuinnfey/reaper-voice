@@ -1,0 +1,18 @@
+# Example user config used by the tests: a typical set of go-to plugins, not anyone's real setup.
+# Lists try each name in order; the first installed one is used, then [category_stock].
+[category_default]
+eq = ["Pro-Q 3", "H-EQ", "ReaEQ"]
+compressor = ["UAD UA 1176LN Rev E", "ReaComp"]
+limiter = ["L2", "ReaLimit"]
+deesser = ["RDeEsser"]
+gate = ["Gatelab", "ReaGate"]
+saturation = ["Saturn 2"]
+reverb = ["UAD Capitol Chambers", "ReaVerbate"]
+delay = ["Deelay", "ReaDelay"]
+pitch = ["ReaPitch"]
+
+# By track role (matching/tracks.py role_of), tried before category_default.
+[category_role.compressor]
+vocals = ["UAD Teletronix LA-2A Legacy"]
+bass = ["UAD Teletronix LA-2A Legacy"]
+

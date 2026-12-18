@@ -1,0 +1,503 @@
+# The 30 fixture commands (PLAN section 7).
+# route: fast  -> fast_path.route(normalize(say)) must yield calls[0] (tool may be a list of accepted names).
+# route: agent -> the LLM must produce `calls` (marked llm, skipped without Ollama). Every fixture also runs its
+#                 `calls` directly against the mock, so tool behaviour is tested without a model.
+# setup: tool calls run first. then: tool calls run after calls (e.g. a spoken "yes").
+# result: subset of the last call's result. assert: checks on mock state.
+- id: 1
+  say: play
+  route: fast
+  calls: [{tool: transport_control, args: {action: play}}]
+  assert: [{path: transport, equals: playing}]
+- id: 2
+  say: stop
+  route: fast
+  setup: [{tool: transport_control, args: {action: play}}]
+  calls: [{tool: transport_control, args: {action: stop}}]
+  assert: [{path: transport, equals: stopped}]
+- id: 3
+  say: record
+  route: fast
+  calls: [{tool: transport_control, args: {action: record}}]
+  assert: [{path: transport, equals: recording}]
+- id: 4
+  say: undo
+  route: fast
+  setup: [{tool: set_track_state, args: {track: Kick In, state: mute}}]
+  calls: [{tool: edit_action, args: {action: undo}}]
+  assert: [{track: Kick In, field: muted, equals: false}]
+- id: 5
+  say: add a marker called verse two
+  route: fast
+  calls: [{tool: manage_marker, args: {action: add, name: verse two}}]
+  assert: [{path: markers.0.name, equals: verse two}]
+- id: 6
+  say: mute track three
+  route: fast
+  calls: [{tool: set_track_state, args: {track: track 3, state: mute}}]
+  assert: [{track: Kick Out, field: muted, equals: true}, {track: Kick In, field: muted, equals: false}]
+- id: 7
+  say: solo the snare top
+  route: fast
+  calls: [{tool: set_track_state, args: {track: snare top, state: solo}}]
+  assert: [{track: Snare Top, field: soloed, equals: true}, {track: Snare Bottom, field: soloed, equals: false}]
+- id: 8
+  say: turn the bass up 0.3 dB
+  route: fast
+  calls: [{tool: [adjust_volume_db, set_track_volume_db], args: {targets: bass, delta_db: 0.3}}]
+  result: {ok: false, needs: choose, candidates: [Bass DI, Bass Amp]}
+  assert: [{track: Bass DI, field: vol_db, equals: 0.0}]
+- id: 9
+  say: turn the bass up point three d b
+  route: fast
+  calls: [{tool: [adjust_volume_db, set_track_volume_db], args: {targets: bass, delta_db: 0.3}}]
+  result: {ok: false, needs: choose}
+- id: 10
+  say: bring the vocals down a bit
+  route: agent
+  calls: [{tool: adjust_volume_db, args: {targets: vocals, delta_db: -1}}]
+  assert: [{track: Lead Vox, field: trim_db, equals: -1.0}, {track: BV 1, field: trim_db, equals: -1.0}]
+- id: 11
+  say: add ReaEQ to the snare top track and add a high pass filter
+  route: agent
+  calls:
+    - {tool: add_fx, args: {track: Snare Top, fx_name: ReaEQ}}
+    - {tool: add_eq_band, args: {track: Snare Top, band_type: highpass}}
+  result: {ok: true, freq_hz: 80, slope_db_oct: 12}
+  assert: [{track: Snare Top, field: fx, equals: [ReaEQ]}, {fx_param: [Snare Top, ReaEQ, Freq-Band 1, 80]}]
+- id: 12
+  say: put a reaeq on snare top
+  route: agent
+  calls: [{tool: add_fx, args: {track: snare top, fx_name: reaeq}}]
+  result: {ok: true, fx: ReaEQ}
+- id: 13
+  say: add a compressor to the bass
+  route: agent
+  calls: [{tool: add_fx, args: {track: bass, fx_name: compressor}}]
+  result: {ok: false, needs: choose}
+- id: 14
+  say: move the high pass filter down slightly in frequency
+  route: agent
+  setup:
+    - {tool: add_fx, args: {track: Snare Top, fx_name: ReaEQ}}
+    - {tool: add_eq_band, args: {track: Snare Top, band_type: highpass}}
+  calls: [{tool: set_fx_param, args: {track: null, fx: null, param: high pass freq, value: -0.1, mode: relative, unit: percent}}]
+  assert: [{fx_param: [Snare Top, ReaEQ, Freq-Band 1, 72]}]
+- id: 15
+  say: set the high pass to 80 hertz
+  route: agent
+  setup:
+    - {tool: add_fx, args: {track: Snare Top, fx_name: ReaEQ}}
+    - {tool: add_eq_band, args: {track: Snare Top, band_type: highpass, freq_hz: 120}}
+  calls: [{tool: set_fx_param, args: {track: null, fx: null, param: high pass freq, value: 80, unit: hz}}]
+  assert: [{fx_param: [Snare Top, ReaEQ, Freq-Band 1, 80]}]
+- id: 16
+  say: record enable the drums
+  route: agent
+  calls: [{tool: record_arm, args: {targets: drums, armed: true}}]
+  assert: [{armed_names: [Kick In, Kick Out, Snare Top, Snare Bottom, Tom 1, Tom 2, OH L, OH R, Room]}]
+- id: 17
+  say: record enable the snare
+  route: agent
+  calls: [{tool: record_arm, args: {targets: snare, armed: true}}]
+  result: {ok: false, needs: choose, candidates: [Snare Top, Snare Bottom]}
+  assert: [{armed_names: []}]
+- id: 18
+  say: disarm everything
+  route: fast
+  setup: [{tool: record_arm, args: {targets: drums, armed: true}}]
+  calls: [{tool: record_arm, args: {targets: all, armed: false}}]
+  result: {ok: true}
+  assert: [{armed_names: []}]
+- id: 19
+  say: delete the last recording and restart the recording
+  route: agent
+  setup:
+    - {tool: record_arm, args: {targets: drums, armed: true}}
+    - {tool: record_control, args: {action: start}}
+    - {tool: record_control, args: {action: stop_save}}
+  calls: [{tool: delete_last_recording, args: {redo: true}}]
+  result: {ok: false, needs: confirm}
+  assert: [{path: transport, equals: stopped}]
+  then: [{tool: confirm_pending, args: {answer: "yes"}}]
+  assert_after: [{path: transport, equals: recording}, {path: last_take, equals: null}]
+- id: 20
+  say: turn on the metronome
+  route: fast
+  setup: [{tool: set_metronome, args: {state: "on"}}]
+  calls: [{tool: set_metronome, args: {state: "on"}}]
+  result: {ok: true, changed: false}
+  summary_has: already on
+- id: 21
+  say: turn off the click
+  route: fast
+  setup: [{tool: set_metronome, args: {state: "on"}}]
+  calls: [{tool: set_metronome, args: {state: "off"}}]
+  assert: [{path: metronome, equals: false}]
+- id: 22
+  say: save this project as a template
+  route: agent
+  calls: [{tool: save_project_template, args: {}}]
+  result: {ok: true, name: Song template}
+  assert: [{path: templates.0, equals: Song template}]
+- id: 23
+  say: save this project with today's date
+  route: agent
+  calls: [{tool: save_project_as, args: {}}]
+  result: {ok: true, path: /Projects/Song/Song_2026-12-17.RPP}
+- id: 24
+  say: copy all plugins from this project to the other project
+  route: agent
+  setup:
+    - {tool: add_fx, args: {track: Kick In, fx_name: ReaEQ}}
+    - {tool: add_fx, args: {track: Snare Top, fx_name: ReaComp}}
+    - {tool: add_fx, args: {track: Bass DI, fx_name: ReaComp}}
+  calls: [{tool: plan_fx_copy, args: {source: current, target: other}}]
+  result: {ok: false, needs: confirm}
+  assert: [{other_fx_total: 0}]
+  pairs_include: [[Kick In, Kick], [Snare Top, Snare], [Bass DI, Bass]]
+- id: 25
+  say: copy the drum plugins to the other project
+  route: agent
+  setup:
+    - {tool: add_fx, args: {track: Kick In, fx_name: ReaEQ}}
+    - {tool: add_fx, args: {track: Bass DI, fx_name: ReaComp}}
+  calls: [{tool: plan_fx_copy, args: {target: other, only_tracks: [drums]}}]
+  result: {ok: false, needs: confirm}
+  assert: [{other_fx_total: 0}]
+  pairs_include: [[Kick In, Kick]]
+  pairs_exclude: [Bass DI]
+- id: 26
+  say: organize the tracks for me
+  route: agent
+  calls: [{tool: organize_tracks, args: {}}]
+  result: {ok: false, needs: confirm}
+  assert: [{names_unchanged: true}]
+- id: 27
+  say: "yes"
+  route: fast
+  setup: [{tool: organize_tracks, args: {}}]
+  calls: [{tool: confirm_pending, args: {answer: "yes"}}]
+  result: {ok: true}
+  assert:
+    - names_start: [Drums, Kick In, Kick Out, Snare Top, Snare Bottom, Tom 1, Tom 2, OH L, OH R, Room, Bass, Bass DI, Bass Amp, Guitars, Gtr L, Gtr R, Keys, Vocals, Lead Vox, BV 1, Reverb Bus]
+- id: 28
+  say: pan the overheads hard left and right
+  route: agent
+  calls:
+    - {tool: set_track_pan, args: {track: OH L, pan: -1.0}}
+    - {tool: set_track_pan, args: {track: OH R, pan: 1.0}}
+  assert: [{track: OH L, field: pan, equals: -1.0}, {track: OH R, field: pan, equals: 1.0}]
+- id: 29
+  say: turn the drums up 20 dB
+  route: fast
+  calls: [{tool: adjust_volume_db, args: {targets: drums, delta_db: 20}}]
+  result: {ok: false, needs: confirm}
+  assert: [{track: Kick In, field: vol_db, equals: 0.0}]
+- id: 30
+  say: what tracks do I have armed
+  route: agent
+  setup: [{tool: record_arm, args: {targets: snare top, armed: true}}]
+  calls: [{tool: list_tracks, args: {filter: armed}}]
+  result: {ok: true, tracks: [Snare Top]}
+# ---- batch 1 (ids 31+). Fast: no model. Agent: needs the LLM. ----
+- id: 31
+  say: unsolo everything
+  route: fast
+  setup: [{tool: set_track_state, args: {track: Keys, state: solo}}]
+  calls: [{tool: clear_states, args: {kind: solo}}]
+  assert: [{track: Keys, field: soloed, equals: false}]
+- id: 32
+  say: what's the tempo
+  route: fast
+  calls: [{tool: get_tempo, args: {}}]
+  result: {ok: true, bpm: 120}
+- id: 33
+  say: go to bar seventeen
+  route: fast
+  calls: [{tool: goto, args: {position: "17"}}]
+  assert: [{path: cursor, equals: 32.0}]
+- id: 34
+  say: rename the keys to piano
+  route: fast
+  calls: [{tool: rename_track, args: {track: keys, new_name: piano}}]
+  assert: [{path: tracks.14.name, equals: piano}]
+- id: 35
+  say: which input is the kick on
+  route: fast
+  setup:
+    - {tool: rename_track, args: {track: Kick In, new_name: Kick}}
+    - {tool: rename_track, args: {track: Kick Out, new_name: Beater}}
+  calls: [{tool: where_is_input, args: {track: kick}}]
+  result: {ok: true, device: Mock Interface}
+  summary_has: "Kick: input 1 (Input 1) on Mock Interface, mono, monitoring off"
+- id: 36
+  say: loop bars five to nine
+  route: fast
+  calls: [{tool: set_loop, args: {start: "5", end: "9"}}]
+  assert: [{path: loop, equals: true}]
+- id: 37
+  say: send the keys to the reverb bus at minus 12
+  route: agent
+  calls: [{tool: set_send, args: {source: keys, dest: reverb bus, db: -12}}]
+  assert: [{send: [Keys, Reverb Bus, -12]}]
+- id: 38
+  say: turn off the compressor on the keys
+  route: agent
+  setup: [{tool: add_fx, args: {track: Keys, fx_name: reacomp}}]
+  calls: [{tool: fx_enable, args: {track: keys, fx: compressor, enabled: false}}]
+  assert: [{fx_enabled: [Keys, ReaComp, false]}]
+- id: 39
+  say: loop the chorus
+  route: agent
+  setup: [{tool: manage_marker, args: {action: add, name: chorus}}]
+  calls: [{tool: set_loop, args: {region_or_marker: chorus}}]
+  result: {ok: true}
+- id: 40
+  say: go to the chorus
+  route: agent
+  setup: [{tool: manage_marker, args: {action: add, name: chorus}}]
+  calls: [{tool: goto, args: {marker: chorus}}]
+  result: {ok: true}
+- id: 41
+  say: I need a new track for strings
+  route: agent
+  calls: [{tool: create_track, args: {name: strings}}]
+  assert: [{path: tracks.18.name, equals: strings}]
+- id: 42
+  say: color the drums red
+  route: agent
+  calls: [{tool: color_track, args: {targets: drums, color: red}}]
+  assert: [{track: Kick In, field: color, equals: 14430767}]
+- id: 43
+  say: make the overheads mono
+  route: agent
+  # batch 2 part 1: "mono" is now a session command (make_mono: width 0 plus level fix, asks first). Same end state as before.
+  calls: [{tool: make_mono, args: {tracks: overheads}}]
+  result: {ok: false, needs: confirm}
+  then: [{tool: confirm_pending, args: {answer: "yes"}}]
+  assert_after: [{track: OH L, field: width, equals: 0.0}, {track: OH R, field: width, equals: 0.0}]
+- id: 44
+  say: invert the polarity of the snare bottom
+  route: agent
+  calls: [{tool: set_track_phase_width, args: {track: snare bottom, invert_phase: true}}]
+  assert: [{track: Snare Bottom, field: phase, equals: true}]
+- id: 45
+  say: make the reverb bus 30 percent wet
+  route: agent
+  setup: [{tool: add_fx, args: {track: Reverb Bus, fx_name: reaverbate}}]
+  calls: [{tool: set_fx_mix, args: {track: reverb bus, fx: reaverbate, wet_percent: 30}}]
+  result: {ok: true, wet_percent: 30}
+- id: 46
+  say: what effects are on the keys
+  route: agent
+  setup: [{tool: add_fx, args: {track: Keys, fx_name: reaeq}}]
+  calls: [{tool: get_info, args: {what: track, track: keys}}]
+  result: {ok: true}
+- id: 47
+  say: which interface input does the kick use
+  route: agent
+  setup:
+    - {tool: rename_track, args: {track: Kick In, new_name: Kick}}
+    - {tool: rename_track, args: {track: Kick Out, new_name: Beater}}
+  calls: [{tool: where_is_input, args: {track: kick}}]
+  result: {ok: true}
+- id: 48
+  say: set up sidechaining so the bass ducks when the kick hits
+  route: fast
+  setup:
+    - {tool: rename_track, args: {track: Kick In, new_name: Kick}}
+    - {tool: rename_track, args: {track: Kick Out, new_name: Beater}}
+    - {tool: rename_track, args: {track: Bass Amp, new_name: Amp}}
+    - {tool: rename_track, args: {track: Bass DI, new_name: Bass}}
+  calls: [{tool: setup_sidechain, args: {trigger: kick, target: bass}}]
+  result: {ok: false, needs: confirm}
+  assert: [{no_fx_on: Bass}]
+  then: [{tool: confirm_pending, args: {answer: "yes"}}]
+  assert_after: [{sidechain: [Bass, Kick, ReaComp]}]
+- id: 49
+  say: turn the keys track into a stereo width of fifty percent
+  route: agent
+  calls: [{tool: set_track_phase_width, args: {track: keys, width_percent: 50}}]
+  assert: [{track: Keys, field: width, equals: 0.5}]
+- id: 50
+  say: duck the bass with the kick
+  route: agent
+  setup:
+    - {tool: rename_track, args: {track: Kick In, new_name: Kick}}
+    - {tool: rename_track, args: {track: Kick Out, new_name: Beater}}
+    - {tool: rename_track, args: {track: Bass Amp, new_name: Amp}}
+    - {tool: rename_track, args: {track: Bass DI, new_name: Bass}}
+  calls: [{tool: setup_sidechain, args: {trigger: kick, target: bass}}]
+  result: {ok: false, needs: confirm}
+# ---- batch 2 part 1 (third agent: make_fx_bus, make_mono, browse_presets, render_audio, render_setup) ----
+- id: 51
+  say: make a vocal reverb bus with the lead and the backing vocals
+  route: agent
+  calls: [{tool: make_fx_bus, args: {sources: [lead, backing vocals], kind: reverb}}]
+  result: {ok: false, needs: confirm}
+  then: [{tool: confirm_pending, args: {answer: "yes"}}]
+  assert_after: [{send: [Lead Vox, Lead Vox Verb, -12]}, {send: [BV 1, Lead Vox Verb, -12]}]
+- id: 52
+  say: make the guitars mono
+  route: agent
+  calls: [{tool: make_mono, args: {tracks: guitars}}]
+  result: {ok: false, needs: confirm}
+  then: [{tool: confirm_pending, args: {answer: "yes"}}]
+  assert_after: [{track: Gtr L, field: width, equals: 0.0}, {track: Gtr R, field: width, equals: 0.0}]
+- id: 53
+  say: next preset
+  route: fast
+  setup: [{tool: add_fx, args: {track: Reverb Bus, fx_name: reaverbate}}]
+  calls: [{tool: browse_presets, args: {action: next}}]
+  result: {ok: true}
+  summary_has: "Preset 1 of 6: Large Plate"
+- id: 54
+  say: find a plate preset
+  route: agent
+  setup: [{tool: add_fx, args: {track: Reverb Bus, fx_name: reaverbate}}]
+  calls: [{tool: browse_presets, args: {action: find, query: plate}}]
+  result: {ok: true}
+  summary_has: "Large Plate"
+- id: 55
+  say: render the mix
+  route: agent
+  calls: [{tool: render_audio, args: {what: mix}}]
+  result: {ok: false, needs: confirm}
+- id: 56
+  say: save this render setup as streaming master
+  route: agent
+  calls: [{tool: render_setup, args: {action: save, name: streaming master}}]
+  result: {ok: true}
+- id: 57
+  say: set all widths to zero
+  route: agent
+  calls: [{tool: make_mono, args: {tracks: all}}]
+  result: {ok: false, needs: confirm}
+  then: [{tool: confirm_pending, args: {answer: "yes"}}]
+  assert_after: [{track: Keys, field: width, equals: 0.0}]
+- id: 58
+  say: render the stems
+  route: agent
+  calls: [{tool: render_audio, args: {what: stems}}]
+  result: {ok: false, needs: confirm}
+- id: 59
+  say: set the preset to three
+  route: fast
+  setup: [{tool: add_fx, args: {track: Reverb Bus, fx_name: reaverbate}}]
+  calls: [{tool: browse_presets, args: {action: set, query: "3"}}]
+  result: {ok: true}
+  summary_has: "Preset 3 of 6: Bright Vocal"
+- id: 60
+  say: make a delay bus for the guitars
+  route: agent
+  calls: [{tool: make_fx_bus, args: {sources: guitars, kind: delay}}]
+  result: {ok: false, needs: confirm}
+- id: 61
+  say: list my render presets
+  route: agent
+  calls: [{tool: render_setup, args: {action: list}}]
+  result: {ok: true}
+# ---- batch 2 part 2 (fourth agent: level_items, fix_breaths, find_resonances, align_doubles, align_mics) ----
+# The mock project has no audio clips, so the tools answer "nothing found"; these fixtures check the routing and arguments.
+- id: 62
+  say: even out the lead vocal
+  route: agent
+  calls: [{tool: level_items, args: {track: lead vocal}}]
+- id: 63
+  say: find the breaths on the lead vocal
+  route: agent
+  calls: [{tool: fix_breaths, args: {track: lead vocal, action: find}}]
+- id: 64
+  say: lower the breaths by ten
+  route: agent
+  calls: [{tool: fix_breaths, args: {action: lower, amount_db: -10}}]
+- id: 65
+  say: find resonances on the snare
+  route: agent
+  calls: [{tool: find_resonances, args: {tracks: snare}}]
+- id: 66
+  say: line up the doubles with the lead
+  route: agent
+  calls: [{tool: align_doubles, args: {}}]
+- id: 67
+  say: align the snare bottom to the snare top
+  route: agent
+  calls: [{tool: align_mics, args: {reference: snare top, mics: snare bottom}}]
+- id: 68
+  say: level the vocals to minus twenty
+  route: agent
+  calls: [{tool: level_items, args: {track: vocals, target_db: -20}}]
+- id: 69
+  say: has the snare bottom mic moved
+  route: fast
+  calls: [{tool: align_mics, args: {action: check}}]
+- id: 70
+  say: cut the breaths on the vocals
+  route: agent
+  calls: [{tool: fix_breaths, args: {action: cut}}]
+# ---- batch 2 part 3 (fifth agent: edit_midi_velocity, edit_midi_timing, quantize_audio; and align_doubles stretch) ----
+- id: 71
+  say: humanize the hi-hats on the drums
+  route: agent
+  calls: [{tool: edit_midi_velocity, args: {track: drums, action: humanize}}]
+- id: 72
+  say: delete the ghost notes under 25 on the drums
+  route: agent
+  calls: [{tool: edit_midi_velocity, args: {track: drums, action: remove_ghosts, low: 25}}]
+- id: 73
+  say: quantize the drums to sixteenths at eighty percent
+  route: agent
+  calls: [{tool: edit_midi_timing, args: {track: drums, strength_percent: 80}}]
+- id: 74
+  say: give the drums a dilla feel
+  route: agent
+  calls: [{tool: edit_midi_timing, args: {track: drums, action: feel, feel: dilla}}]
+- id: 75
+  say: randomize the velocity on the keys from 70 to 100
+  route: agent
+  calls: [{tool: edit_midi_velocity, args: {track: keys, action: randomize, low: 70, high: 100}}]
+- id: 76
+  say: quantize the drum audio
+  route: agent
+  calls: [{tool: quantize_audio, args: {}}]
+- id: 77
+  say: swing the drums sixty percent
+  route: agent
+  calls: [{tool: edit_midi_timing, args: {track: drums, swing_percent: 60}}]
+- id: 78
+  say: make the drums feel neo soul
+  route: agent
+  calls: [{tool: edit_midi_timing, args: {track: drums, action: feel, feel: neo_soul}}]
+- id: 79
+  say: stretch the doubles to line up with the lead
+  route: agent
+  calls: [{tool: align_doubles, args: {stretch: true}}]
+- id: 80
+  say: pull the drums down 3 dB
+  route: fast
+  calls: [{tool: adjust_volume_db, args: {targets: drums, delta_db: -3}}]
+  result: {ok: false, needs: confirm}
+  then: [{tool: confirm_pending, args: {answer: "yes"}}]
+  assert_after: [{track: Kick In, field: trim_db, equals: -3.0}, {track: Kick In, field: vol_db, equals: 0.0}]
+- id: 81
+  say: pull everything down 2 dB
+  route: fast
+  calls: [{tool: adjust_volume_db, args: {targets: everything, delta_db: -2}}]
+  result: {ok: false, needs: confirm}
+  then: [{tool: confirm_pending, args: {answer: "yes"}}]
+  assert_after: [{track: Bass DI, field: trim_db, equals: -2.0}, {track: Bass DI, field: vol_db, equals: 0.0}]
+- id: 82
+  say: move the automation down 2 dB on the vocals
+  route: fast
+  calls: [{tool: adjust_volume_db, args: {targets: vocals, delta_db: -2, move_automation: true}}]
+- id: 83
+  say: set up sidechaining so the bass ducks when the kick hits with C6
+  route: fast
+  setup:
+    - {tool: rename_track, args: {track: Kick In, new_name: Kick}}
+    - {tool: rename_track, args: {track: Kick Out, new_name: Beater}}
+    - {tool: rename_track, args: {track: Bass Amp, new_name: Amp}}
+    - {tool: rename_track, args: {track: Bass DI, new_name: Bass}}
+  calls: [{tool: setup_sidechain, args: {trigger: kick, target: bass, comp: C6}}]
+  result: {ok: false, needs: retry}      # the test mock has no Waves C6; the call and its comp argument are what is checked

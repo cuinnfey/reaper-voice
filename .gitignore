@@ -1,0 +1,47 @@
+# Python
+.venv/
+.venv-*/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Logs, recorded audio, caches
+logs/
+*.log
+*.jsonl
+last_clip.wav
+
+# Models (downloaded on first use)
+models/
+*.gguf
+*.safetensors
+*.onnx
+.cache/
+
+# Your own data: kept in ~/.reaper_voice, never in the repo. Guard in case one is copied here.
+.reaper_voice/
+user_data/
+research/plugins.json
+research/PLUGINS.md
+*.scanned
+
+# Backups and editor files
+*.bak
+*.bak[0-9]*
+*.bak-*
+*~
+.DS_Store
+.idea/
+.vscode/
+
+# Owner-local working notes (the originals live in ~/.reaper_voice/dev_notes)
+PACKAGING_DONE.md
+*_DONE.md
+FIX_*.md
+PLAN.md
+REAL_SESSION_RESULTS.md
+AGENT_FIXTURES.md
