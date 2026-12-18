@@ -46,3 +46,16 @@ def box(mock, clock, tmp_path):
 @pytest.fixture
 def tracks(mock):
     return mock.get_state()["tracks"]
+
+
+@pytest.fixture
+def private_port(monkeypatch):
+    """A free port for the bundled-Ollama tests: the real one (11435) is held by the owner's running voice loop."""
+    import socket
+    from reaper_voice import ollama_runtime as rt
+    with socket.socket() as sk:
+        sk.bind(("127.0.0.1", 0))
+        port = sk.getsockname()[1]
+    monkeypatch.setattr(rt, "PORT", port)
+    monkeypatch.setattr(rt, "HOST", f"http://127.0.0.1:{port}")
+    return port

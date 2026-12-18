@@ -294,33 +294,55 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
 
     def add_fx(self, track: str, fx_name: str, position: Literal["end", "start", "before_eq"] = "end",
                preset: str | None = None, open_ui: bool = False) -> dict:
-        """Add an FX to a track by spoken name (e.g. 'reaeq', 'pro q', 'compressor'). Mono or stereo is picked from the track."""
+        """Add an FX to a track or a group by spoken name (e.g. 'reaeq', 'h eq', 'pro q', 'compressor'). "The drum tracks", "all the vocals" = every one of them: pass the words as said. Mono or stereo is picked from each track."""
         st = self._state()
         if b := self._recording_block("add_fx", st):
             return b
-        t, err = self._one(track, st)
+        ts, err = self._targets(track, st)
         if err:
             return err
-        res = self._resolve_fx_for(fx_name, t)
-        if res.candidates:
-            return self._fail(f"Which one: {', '.join(res.candidates)}?", needs="choose", candidates=res.candidates)
-        if not res.entry:
-            return self._fail(f"I could not find an effect called {fx_name}.", needs="retry")
-        e = res.entry
+        plan = []
+        for t in ts:
+            res = self._resolve_fx_for(fx_name, t)
+            if res.candidates:
+                return self._fail(f"Which one: {', '.join(res.candidates)}?", needs="choose", candidates=res.candidates)
+            if not res.entry:
+                return self._fail(f"I could not find an effect called {fx_name}.", needs="retry")
+            plan.append((t, res.entry))
 
         def run():
-            r = self._w("add_fx", {"guid": t["guid"], "fx": e.raw, "position": position, "preset": preset, "open_ui": open_ui},
-                        f"Voice: add {e.name} to {t['name']}")
-            if not r["ok"]:
-                return self._err(r)
-            out = r["result"]
-            if out.get("offline"):
-                return self._fail(f"{e.name} was added to {t['name']} but it is offline. It did not load.", fx=e.name, **out)
-            fmt = f" ({e.format})" if e.format else ""
-            return self._done(f"Added {e.name}{fmt} to {t['name']}.", fx=e.name, track=t["name"], format=e.format, **out)
-        if any(re.search(p, e.base, re.I) for p in fx_defaults().get("ask_first", {}).get("patterns", [])):
-            return self._confirm(f"{e.name} is an Intel-only or licence-heavy plugin. Add it to {t['name']}.", run)
+            done, bad = [], None
+            for t, e in plan:
+                r = self._add_fx_to(t, e, position, preset, open_ui)
+                if not r["ok"]:
+                    if len(plan) == 1:
+                        return r
+                    bad = bad or r
+                else:
+                    done.append(t["name"])
+            if len(plan) == 1:
+                return r
+            if bad:
+                return self._fail(f"Added {plan[0][1].name} to {len(done)} of {len(plan)} tracks. {bad['summary']}", tracks=done)
+            return self._done(f"Added {plan[0][1].name} to {len(done)} tracks.", fx=plan[0][1].name, tracks=done)
+        risky = any(re.search(p, e.base, re.I) for _, e in plan[:1] for p in fx_defaults().get("ask_first", {}).get("patterns", []))
+        if len(plan) > 1 and (risky or len(plan) > self.cfg.bulk_track_limit):
+            said = spoken_names(ts, st["tracks"])
+            return self._confirm(f"Add {plan[0][1].name} to {len(ts)} tracks: {', '.join(said)}.", run)
+        if risky:
+            return self._confirm(f"{plan[0][1].name} is an Intel-only or licence-heavy plugin. Add it to {plan[0][0]['name']}.", run)
         return run()
+
+    def _add_fx_to(self, t: dict, e, position: str, preset: str | None, open_ui: bool) -> dict:
+        r = self._w("add_fx", {"guid": t["guid"], "fx": e.raw, "position": position, "preset": preset, "open_ui": open_ui},
+                    f"Voice: add {e.name} to {t['name']}")
+        if not r["ok"]:
+            return self._err(r)
+        out = r["result"]
+        if out.get("offline"):
+            return self._fail(f"{e.name} was added to {t['name']} but it is offline. It did not load.", fx=e.name, **out)
+        fmt = f" ({e.format})" if e.format else ""
+        return self._done(f"Added {e.name}{fmt} to {t['name']}.", fx=e.name, track=t["name"], format=e.format, **out)
 
     def add_eq_band(self, track: str, fx: str = "ReaEQ",
                     band_type: Literal["highpass", "lowpass", "lowshelf", "highshelf", "band", "notch"] = "highpass",
@@ -361,9 +383,29 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
             if not t:
                 return self._fail("Nothing was touched yet. Which track?", needs="choose")
         else:
-            t, err = self._one(track, st)
+            ts, err = self._targets(track, st)
             if err:
                 return err
+            if len(ts) > 1:
+                return self._bulk(ts, st, f"Change {param} on {len(ts)} tracks",
+                                  lambda: self._summed([self._set_fx_param_on(x, lt, fx, param, value, mode, unit) for x in ts]))
+            t = ts[0]
+        return self._set_fx_param_on(t, lt, fx, param, value, mode, unit)
+
+    def _bulk(self, ts: list[dict], st: dict, what: str, run) -> dict:
+        """One yes for a long list (more than bulk_track_limit); a short one just runs."""
+        if len(ts) > self.cfg.bulk_track_limit:
+            return self._confirm(f"{what}: {', '.join(spoken_names(ts, st['tracks']))}.", run)
+        return run()
+
+    @staticmethod
+    def _summed(rs: list[dict]) -> dict:
+        bad = [r for r in rs if not r["ok"]]
+        if bad:
+            return {"ok": False, "summary": f"Done on {len(rs) - len(bad)} of {len(rs)} tracks. {bad[0]['summary']}", "needs": bad[0].get("needs")}
+        return {"ok": True, "summary": f"Done on {len(rs)} tracks.", "tracks": [r.get("track") for r in rs]}
+
+    def _set_fx_param_on(self, t: dict, lt: dict, fx, param, value, mode, unit) -> dict:
         if fx in (None, ""):
             idx = lt["fx_index"] if lt.get("guid") == t["guid"] else (0 if len(t["fx"]) == 1 else None)
             if idx is None:

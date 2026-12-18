@@ -501,3 +501,39 @@
     - {tool: rename_track, args: {track: Bass DI, new_name: Bass}}
   calls: [{tool: setup_sidechain, args: {trigger: kick, target: bass, comp: C6}}]
   result: {ok: false, needs: retry}      # the test mock has no Waves C6; the call and its comp argument are what is checked
+- id: 84
+  say: add h e q to the drum tracks
+  route: agent
+  calls: [{tool: add_fx, args: {track: drum tracks, fx_name: 'h eq'}}]
+- id: 85
+  say: add the plugin h-eq to the drums
+  route: agent
+  calls: [{tool: add_fx, args: {track: drums, fx_name: 'h-eq'}}]
+- id: 86
+  say: add heq to all the drums
+  route: agent
+  calls: [{tool: add_fx, args: {track: drums, fx_name: 'heq'}}]
+- id: 87
+  say: add pro q three to every vocal
+  route: agent
+  calls: [{tool: add_fx, args: {track: vocals, fx_name: 'pro q 3'}}]
+- id: 88
+  say: put a la two a on the vocals
+  route: agent
+  calls: [{tool: add_fx, args: {track: vocals, fx_name: 'la 2a'}}]
+- id: 89
+  say: add eleven seventy six to the snare top
+  route: agent
+  calls: [{tool: add_fx, args: {track: snare top, fx_name: '1176'}}]
+- id: 90
+  say: add c six to the bass
+  route: agent
+  calls: [{tool: add_fx, args: {track: bass, fx_name: 'c6'}}]
+- id: 91
+  say: add aitch e q to the drum tracks
+  route: agent
+  calls: [{tool: add_fx, args: {track: drum tracks, fx_name: 'h eq'}}]
+- id: 92
+  say: bypass the eq on all the drums
+  route: fast
+  calls: [{tool: fx_enable, args: {track: all the drums, fx: eq, enabled: false}}]

@@ -27,6 +27,10 @@ words = ["the", "a", "an", "track", "tracks", "my"]
 [machine]
 words = ["tr8s", "tr", "808", "909", "machine", "sample", "samples", "sampled", "programmed"]
 
+# A group word ("the drums", "every vocal") leaves these out unless they are named.
+[group]
+exclude = ["junk", "scratch", "ref", "reference", "guide", "bounce", "print"]
+
 # role keyword -> role
 [roles]
 kick = "drums"

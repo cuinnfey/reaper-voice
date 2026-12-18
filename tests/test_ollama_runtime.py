@@ -12,8 +12,8 @@ from reaper_voice import ollama_runtime as rt
 
 FAKE = textwrap.dedent('''\
     #!{py}
-    # stands in for `ollama serve`: answers /api/version and /api/tags on 127.0.0.1:11435
-    import json, sys
+    # stands in for `ollama serve`: answers /api/version and /api/tags on $OLLAMA_HOST (the port the code under test chose)
+    import json, os, sys
     from http.server import BaseHTTPRequestHandler, HTTPServer
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -21,7 +21,7 @@ FAKE = textwrap.dedent('''\
             self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
         def log_message(self, *a): pass
     if sys.argv[1:] == ["serve"]:
-        HTTPServer(("127.0.0.1", 11435), H).serve_forever()
+        HTTPServer(("127.0.0.1", int(os.environ["OLLAMA_HOST"].rsplit(":", 1)[1])), H).serve_forever()
 ''')
 
 
@@ -59,7 +59,7 @@ def test_no_bundled_binary_falls_back_to_mlx():
     assert c.llm_backend == "mlx" and "slower built-in model" in rt.note
 
 
-def test_bundled_server_starts_is_used_and_stopped(tmp_path, monkeypatch):
+def test_bundled_server_starts_is_used_and_stopped(tmp_path, monkeypatch, private_port):
     binary = tmp_path / "ollama"
     binary.write_text(FAKE.format(py=sys.executable))
     binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
@@ -92,3 +92,7 @@ def test_setup_refuses_to_run_from_a_translocated_copy(monkeypatch):
     said = []
     res = steps.run_setup(lambda s, t: said.append(t), mic=False, download=False)
     assert res == {"Setup": steps.MOVE_FIRST} and said == [steps.MOVE_FIRST]
+
+
+def test_private_port_is_11435_by_default():
+    assert rt.PORT == 11435 and rt.HOST == "http://127.0.0.1:11435"

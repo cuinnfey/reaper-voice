@@ -9,7 +9,7 @@ import re
 from ..matching.tracks import Names
 
 MAX_CHARS = 600  # Whisper keeps ~224 prompt tokens; names beyond this are dropped
-PLUGIN_CHARS = 100          # room kept for plugin names
+PLUGIN_CHARS = 170          # room kept for plugin names
 _SIDE = re.compile(r"^(.*?)[\s_\-]*\b(l|r|left|right)$", re.I)
 
 
@@ -43,6 +43,38 @@ def short_names(tracks: list[dict], usage: dict | None = None) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+_NOISE = re.compile(r"\b(?:UAD|UA|Teletronix|Legacy|Rev [A-Z]|LN)\b|(?<=\d)LN\b|\(.*?\)", re.I)
+
+
+def spoken_plugin(name: str) -> str:
+    """Short written form Whisper should hear: "UAD UA 1176LN Rev E" -> "1176", "UAD Teletronix LA-2A Legacy" -> "LA-2A"."""
+    s = " ".join(_NOISE.sub(" ", name).split())
+    return s or name
+
+
+def plugin_terms(fx_in_session: list[str]) -> list[str]:
+    """The plugins the user says most: the ones on tracks now, then their go-to plugins (fx_defaults category lists and
+    per-role picks, in the user's order), then the names in their own aliases.toml. Short, unique, in that order."""
+    from ..config import load_layered
+    from ..matching.fx import _compact, fx_defaults
+    d = fx_defaults()
+    names = list(fx_in_session)
+    for lst in d.get("category_default", {}).values():
+        names += lst
+    for roles in d.get("category_role", {}).values():
+        for lst in roles.values():
+            names += lst
+    names += list(load_layered("aliases.toml").get("fx", {}))
+    out, seen = [], set()
+    for n in names:
+        n = spoken_plugin(n)
+        k = _compact(n)
+        if n and k not in seen and not k.startswith("rea"):          # stock Rea* plugins are said as they are written
+            seen.add(k)
+            out.append(n)
+    return out
+
+
 def build_prompt(state: dict | None, max_chars: int = MAX_CHARS, usage: dict | None = None) -> str:
     if not state:
         return ""
@@ -52,6 +84,7 @@ def build_prompt(state: dict | None, max_chars: int = MAX_CHARS, usage: dict | N
         for f in t.get("fx", []):
             if f and f not in fx:
                 fx.append(f)
+    fx = plugin_terms(fx)
     head, plug = "REAPER commands.", ""
     if fx:
         plug = " Plugins: "

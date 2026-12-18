@@ -173,12 +173,27 @@ def _score(q: list[str], t: list[str]) -> float:
     return s
 
 
+_QUANT = {"all", "every", "each", "both"}            # "all the drums", "every vocal": the whole group, even when the noun is singular
+_QUANT_LEAD = re.compile(r"^\s*(?:(?:all|both) of|all|every|each)\s+", re.I)
+
+
 def _plural(query: str) -> bool:
     words = re.findall(r"[a-z]+", query.lower())
     if not words:
         return False
     w = words[-1]
-    return w.endswith("s") and not w.endswith("ss") and len(w) > 3 or "all" in words[:-1]
+    return w.endswith("s") and not w.endswith("ss") and len(w) > 3 or bool(_QUANT & set(words[:-1])) or (len(words) > 1 and words[0] in _QUANT)
+
+
+@functools.cache
+def _group_exclude() -> set[str]:
+    return {w for x in aliases().get("group", {}).get("exclude", []) for w in tokens(x)}
+
+
+def _grouped(hit: list[dict], q: list[str], kt) -> list[dict]:
+    """A group never sweeps in junk, scratch, ref, guide, bounce or print tracks unless the words name them."""
+    ex = _group_exclude() - set(q)
+    return [t for t in hit if not ex & set(kt(t))]
 
 
 def resolve(query: str, tracks: list[dict], focus: list[str] | None = None) -> Resolution:
@@ -205,7 +220,8 @@ def resolve(query: str, tracks: list[dict], focus: list[str] | None = None) -> R
         return Resolution("ok" if hit else "none", hit, score=1.0)
 
     names = Names(tracks)
-    q = names.query(tokens(q_raw))
+    plural = _plural(q_raw)
+    q = names.query(tokens(_QUANT_LEAD.sub("", q_raw)))
     if not q:
         return Resolution("none")
     parent = parent_map(tracks)
@@ -216,18 +232,18 @@ def resolve(query: str, tracks: list[dict], focus: list[str] | None = None) -> R
     def kids_of(i: int) -> list[dict]:
         return [c for c in folder_children(tracks, i) if not is_folder(c)]
 
-    if _plural(q_raw):
+    if plural:
         for i, t in enumerate(tracks):  # folder named like the query
             if is_folder(t) and kt(t) == q:
-                kids = kids_of(i)
+                kids = _grouped(kids_of(i), q, kt)
                 if kids:
                     return Resolution("ok", kids, group=True, score=1.0)
         if len(q) == 1 and q[0] in {tokens(r)[0] for r in aliases()["roles"].values()}:
             role = aliases()["roles"].get(q[0], q[0])
-            hit = [t for t in plain if role_of(names._clean[id(t)][0]) == role]
+            hit = _grouped([t for t in plain if role_of(names._clean[id(t)][0]) == role], q, kt)
             if hit:
                 return Resolution("ok", hit, group=True, score=1.0)
-        hit = [t for t in plain if set(q) <= set(kt(t))]
+        hit = _grouped([t for t in plain if set(q) <= set(kt(t))], q, kt)
         if not wants_machine and (acoustic := [t for t in hit if not machine & set(kt(t))]):
             hit = acoustic
         if len(hit) > 1:

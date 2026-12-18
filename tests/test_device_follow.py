@@ -331,14 +331,14 @@ def test_installed_ollama_is_found_for_developers(tmp_path, monkeypatch):
     assert rt.bundled_binary() == fake
 
 
-def test_installed_ollama_starts_on_11435_with_the_users_models(tmp_path, monkeypatch):
+def test_installed_ollama_starts_on_11435_with_the_users_models(tmp_path, monkeypatch, private_port):
     import stat
     import sys
     from test_ollama_runtime import FAKE
     log = tmp_path / "env.txt"
     binary = tmp_path / "ollama"
     binary.write_text(FAKE.format(py=sys.executable).replace(
-        "import json, sys", f"import json, sys, os\nopen({str(log)!r}, 'w').write(os.environ['OLLAMA_MODELS'] + ' ' + os.environ['OLLAMA_HOST'])"))
+        "import json, os, sys", f"import json, os, sys\nopen({str(log)!r}, 'w').write(os.environ['OLLAMA_MODELS'] + ' ' + os.environ['OLLAMA_HOST'])"))
     binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
     _manifest(tmp_path / "mine")
     monkeypatch.setenv("REAPER_VOICE_HOME", str(tmp_path / "home"))
@@ -350,7 +350,7 @@ def test_installed_ollama_starts_on_11435_with_the_users_models(tmp_path, monkey
     try:
         rt.resolve(c)
         assert (c.llm_backend, c.ollama_host) == ("ollama", rt.HOST)
-        assert log.read_text() == f"{tmp_path / 'mine'} 127.0.0.1:11435"
+        assert log.read_text() == f"{tmp_path / 'mine'} 127.0.0.1:{private_port}"
     finally:
         rt.stop()
     assert not rt._alive(rt.HOST)

@@ -127,13 +127,41 @@ def spoken_numbers(text: str) -> str:
     return " ".join(out)
 
 
+# Letters as people say them, and as Whisper writes them ("age eq", "pro queue", "see six", "ell two").
+_LETTER_WORDS = {"aitch": "h", "age": "h", "haitch": "h", "see": "c", "sea": "c", "cue": "q", "queue": "q", "el": "l", "ell": "l",
+                 "ex": "x", "are": "r", "bee": "b", "dee": "d", "jay": "j", "kay": "k", "em": "m", "en": "n", "why": "y", "zee": "z"}
+
+
+def normalize_spoken_fx(text: str) -> str:
+    """Spoken plugin name -> written form: 'h e q' -> 'heq', 'aitch eq' -> 'h eq', 'pro q three' -> 'pro q 3', 'c 6' -> 'c6',
+    'la two a' -> 'la 2a', 'eleven seventy six' -> '1176'. Letters that are said one by one are joined; a letter before a digit
+    is joined only at the start ('c 6', not 'pro q 3'); a digit before one letter joins it ('2 a')."""
+    ws = [_LETTER_WORDS.get(w, w) for w in re.sub(r"[^a-z0-9]+", " ", text.lower()).split() if w not in ("dash", "hyphen")]
+    ws = spoken_numbers(" ".join(ws)).split()
+    out: list[str] = []
+    run = False                                                      # the last item is made of single letters
+    for w in ws:
+        prev = out[-1] if out else ""
+        one = len(w) == 1 and w.isalpha()
+        if one and prev and (run or (len(prev) == 1 and prev.isalpha())):
+            out[-1], run = prev + w, True                            # h e q: single letters run together
+        elif one and prev.isdigit():
+            out[-1], run = prev + w, False                           # 2 a
+        elif w.isdigit() and len(out) == 1 and len(prev) == 1 and prev.isalpha():
+            out[-1], run = prev + w, False                           # c 6
+        else:
+            out.append(w)
+            run = one
+    return " ".join(out)
+
+
 def norm_key(s: str) -> str:
     """Lowercase words, punctuation to spaces. Applied to a base name: variants are already split off."""
     return " ".join(re.sub(r"[^a-z0-9]+", " ", s.lower()).split())
 
 
 def _compact(s: str) -> str:
-    return norm_key(spoken_numbers(norm_key(s))).replace(" ", "")
+    return normalize_spoken_fx(s).replace(" ", "")
 
 
 def _norm(s: str) -> str:
@@ -261,12 +289,16 @@ def _resolve(query: str, installed, track_name: str | None = None, channels: int
         qfmt, q = m.group(1).upper(), m.group(2)
     q = _TAIL_GROUP.sub("", q)
     words = norm_key(q).split()
+    while len(words) > 1 and words[0] in ("the", "a", "an", "my", "plugin", "effect"):       # "the plugin h eq"
+        words = words[1:]
+    while len(words) > 1 and words[-1] in ("plugin", "effect"):
+        words = words[:-1]
     if words and words[0] in FORMAT_WORDS and len(words) > 1:
         qfmt, words = FORMAT_WORDS[words[0]], words[1:]
     qvar = None
     if words and words[-1] in ("mono", "stereo") and len(words) > 1:
         qvar, words = _VARIANT[words[-1]], words[:-1]
-    qn = spoken_numbers(" ".join(words))
+    qn = normalize_spoken_fx(" ".join(words))
     qc = qn.replace(" ", "")
     if not qc:
         return Resolution()

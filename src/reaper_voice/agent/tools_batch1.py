@@ -197,14 +197,24 @@ class Batch1:
         st = self._state()
         if b := self._recording_block("fx_enable", st):
             return b
-        t, idx, err = self._fx_target(track, fx, st)
+        ts, err = self._targets(track, st)
         if err:
             return err
-        r = self._w("fx_enable", {"guid": t["guid"], "fx_index": idx, "enabled": enabled}, f"Voice: fx {t['fx'][idx]}")
-        if not r["ok"]:
-            return self._err(r)
-        on = r["result"]["enabled"]
-        return self._done(f"{t['fx'][idx]} on {t['name']} is {'on' if on else 'bypassed'}.", enabled=on, track=t["name"], fx=t["fx"][idx])
+
+        def one(t):
+            idx = 0 if not fx and len(t["fx"]) == 1 else (self._fx_index(t, fx) if fx else None)
+            if idx is None:
+                names = ", ".join(t["fx"]) or "none"
+                return (self._fail(f"{t['name']} has no {fx}.", needs="retry", candidates=t["fx"]) if fx
+                        else self._fail(f"Which effect on {t['name']}: {names}?", needs="choose", candidates=t["fx"]))
+            r = self._w("fx_enable", {"guid": t["guid"], "fx_index": idx, "enabled": enabled}, f"Voice: fx {t['fx'][idx]}")
+            if not r["ok"]:
+                return self._err(r)
+            on = r["result"]["enabled"]
+            return self._done(f"{t['fx'][idx]} on {t['name']} is {'on' if on else 'bypassed'}.", enabled=on, track=t["name"], fx=t["fx"][idx])
+        if len(ts) == 1:
+            return one(ts[0])
+        return self._bulk(ts, st, f"Switch {fx or 'the effect'} on {len(ts)} tracks", lambda: self._summed([one(t) for t in ts]))
 
     def set_fx_mix(self, track: str, fx: str | None, wet_percent: float) -> dict:
         """Set an effect's wet/dry mix in percent (0 dry, 100 fully wet). "Make the reverb 30 percent wet" = wet_percent 30."""
