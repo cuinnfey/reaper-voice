@@ -1,0 +1,73 @@
+# How spoken words pick tracks and effects. One file for every tool. Your own copy goes in ~/.reaper_voice/targeting.toml:
+# a table merges key by key, but a list you write REPLACES the repo's list, so copy the whole list you change.
+# Track and plugin NAMES live in aliases.toml ([tokens], [roles], [machine], [group], [fx]), not here.
+
+[words]
+# "all the drums", "every vocal", "both overheads": the whole group, even when the noun is singular.
+quantifiers = ["all", "every", "each", "both"]
+# The whole project / the selection.
+everything = ["all", "everything", "all tracks", "every track"]
+selection = ["selected", "selection", "this track", "these tracks", "selected tracks"]
+# "it", "them", "the same one": the tracks the last command worked on (the focus).
+pronouns = ["it", "them", "they", "those", "these", "that", "this", "that track", "this track", "those tracks", "these tracks",
+            "the same one", "same one", "the same", "same", "the same ones", "the same track", "the same tracks", "same track",
+            "same tracks", "that one", "this one", "those ones", "them both", "both of them"]
+# Words that pick one of several look-alike tracks. A query with one of these must match it, or its score is halved.
+modifiers = ["top", "bottom", "in", "out", "l", "r", "1", "2", "3", "4"]
+
+[order]
+# Order of the groups, and of the parts of the drum kit, when tracks are listed.
+roles = ["drums", "bass", "guitars", "keys", "vocals", "fx", "busses"]
+drums = ["kick", "snare", "tom", "hat", "hihat", "overhead", "room", "perc"]
+
+[match]
+min_score = 0.6          # below this no track matches
+tie_margin = 0.1         # tracks within this of the best score are a tie ("which one" lists only them)
+machine_penalty = 0.85   # a drum machine (aliases.toml [machine]) loses to an acoustic track unless the words say machine
+group_score = 0.9        # score logged for a group read from a plural word
+machine_noise = ["drum", "machine", "sample", "programmed"]   # words dropped from the query when it names a drum machine
+# "backing vocals" = the BV tracks, not every vocal: when the first word is in the query, the second is dropped.
+drop_when = [["bv", "vocal"]]
+# A track whose name has one of these words is in that role, whatever other role words it has ("vocal reverb bus").
+role_override = { bus = "busses" }
+
+[fx]
+# Plugin words that decide mono or stereo from the track name, and vendor words that are not part of a plugin name.
+mono_sources = ["kick", "snare", "tom", "hat", "hihat", "bass", "vocal"]
+vendors = ["uad", "waves", "wave", "fabfilter", "fab filter", "melda", "izotope", "cockos", "universal audio"]
+
+[fx_split]
+# "the heq ON the kick tracks", "the reverb FOR the vocals": effect words, then one of these, then track words.
+prepositions = ["on", "for", "in", "from", "across"]
+# "the kick's heq", "the vocals' reverb"
+possessive = true
+
+[tools]
+# These tools rewrite audio or notes. A folder name ("the kick" = folder KICK) still asks "which one" for them;
+# every other tool takes all of the folder's children.
+folder_asks = ["make_mono", "quantize_audio", "edit_midi_velocity", "edit_midi_timing", "fix_breaths", "level_items",
+               "align_doubles", "align_mics", "find_resonances"]
+
+[answer]
+# Short spoken answers to "which one?".
+all = ["both", "all", "all of them", "everything", "every one", "all of those", "the lot", "each", "each one", "them all"]
+filler = ["the", "one", "ones", "please", "just", "uh", "um", "track", "tracks", "of", "them", "that", "this", "i", "mean", "say"]
+number_lead = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "number", "no", "option", "choice", "track"]
+negation = ["not", "except", "without", "but not", "other than", "anything but"]
+[answer.ordinals]
+first = 1
+"1st" = 1
+second = 2
+"2nd" = 2
+third = 3
+"3rd" = 3
+fourth = 4
+"4th" = 4
+last = -1
+
+[confirm]
+# "yes", "yes add it", "do it please": answers to a plan the tool read out. A lead word, then only filler words.
+yes = ["yes", "yeah", "yep", "go ahead", "do it", "confirm", "confirmed", "sure", "okay do it"]
+yes_lead = ["yes", "yeah", "yep", "sure", "confirm"]
+no = ["no", "nope", "cancel", "never mind", "nevermind", "don't", "dont", "abort"]
+filler = ["do", "it", "add", "go", "ahead", "please", "that", "them", "this", "now", "all", "of"]

@@ -11,7 +11,9 @@ from ..config import Settings
 from ..matching import projects as pm
 from ..matching.fx import Catalog, fx_defaults, parse_entry, resolve_fx, resolve_fx_entry
 from ..focus import PRONOUNS, REPEAT_TOOLS, Focus
-from ..matching.tracks import Resolution, answer_choice, resolve, spoken_names
+from ..matching.targeting import split_candidates
+from ..matching.tracks import Resolution, answer_choice, answer_is_final, resolve, spoken_names
+from ..matching.words import cfg as _words_cfg
 from ..safety.confirm import ConfirmState
 from ..safety.plan import Plan, PlanStore, organization_plan
 from ..timing import StageTimer
@@ -22,10 +24,6 @@ from .tools_batch2_session import Batch2Session
 
 RECORDING_OK = {"transport_control", "manage_marker", "set_metronome", "get_project_summary", "list_tracks",
                 "record_control", "confirm_pending", "edit_action"}
-# Tools where "all the children of the folder you named" is a safe reading of an ambiguous track. Anything that rewrites
-# audio or names (rename, mono, quantize, align...) still asks.
-AUTO_ALL_OK = {"set_track_state", "record_arm", "adjust_volume_db", "set_track_volume_db", "select_tracks", "list_tracks",
-               "set_send", "fx_enable", "clear_states", "repeat_last"}
 CHOICE_SECONDS = 30.0
 UNSAFE_NAME = re.compile(r'[/\\:*?"<>|\x00-\x1f]')
 DATE_TAIL = re.compile(r"[_\- ]?\d{4}-\d{2}-\d{2}$")
@@ -65,6 +63,8 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         self._installed_fx: Catalog | None = None
         self.focus = Focus(clock)
         self.usage: dict[str, int] = {}              # guid -> times a command named this track (orders the Whisper vocabulary)
+        self.trace: list[dict] = []                 # how the current tool call's words became tracks (utterance log)
+        self.run_log: list[dict] = []               # every tool call of the current spoken command, with its trace
         self.choice: dict | None = None             # a pending "which one?": {tool, args, query, guids, expires}
         self._clock = clock
         self._tool = ""
@@ -101,15 +101,40 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
             return self._fail("Recording is running. Stop first, then I can edit.", needs="stop_recording")
         return None
 
+    # ---------- targets: the one door every tool uses ----------
+    def _note_resolution(self, query: str, r: Resolution, st: dict, scope: str | None = None) -> None:
+        """What the words became, for the utterance log."""
+        hit = r.tracks or r.candidates
+        self.trace.append({"query": query, "status": r.status, "why": r.why, "scope": scope or r.scope, "folder": r.folder,
+                           "tracks": spoken_names(hit, st["tracks"]), "scores": r.scores})
+
+    def _is_fx(self, text: str) -> bool:
+        r = resolve_fx_entry(text, self._fx_list(), "", None, self.cfg.fx_default_style)
+        return bool(r.entry or r.candidates)
+
+    def _split_target(self, track, fx, st, default: str | None = None):
+        """"the heq on the kick tracks" -> ("the kick tracks", "heq"). Words that are not "effect, preposition, tracks"
+        pass through. An effect given as its own argument beats one found in the words (default counts as not given)."""
+        if not isinstance(track, str):
+            return track, fx
+        for f, trk in split_candidates(track):
+            if resolve(trk, st["tracks"], self.focus.guids()).status != "none" and self._is_fx(f):
+                self.trace.append({"split": track, "tracks": trk, "fx": f})
+                return trk, (fx if fx and fx != default else f)
+        return track, fx
+
     def _targets(self, targets, st) -> tuple[list[dict] | None, dict | None]:
+        """Tracks for one or more spoken phrases. Plural, "all", "every", a folder name = the whole group. "Which one"
+        only for a singular phrase that really ties, and it lists only the tied tracks."""
         names = [targets] if isinstance(targets, str) else list(targets)
         out: list[dict] = []
         for n in names:
             r = resolve(n, st["tracks"], self.focus.guids())
-            if r.status == "ambiguous" and r.folder and self._tool in AUTO_ALL_OK:     # all children of the folder named
+            if r.status == "ambiguous" and r.folder and self._tool not in _words_cfg()["tools"]["folder_asks"]:   # all children of the folder named
                 said = ", ".join(spoken_names(r.candidates, st["tracks"]))
                 self._notes.append(f"{r.folder} is a folder, so I used all {len(r.candidates)}: {said}.")
-                r = Resolution("ok", r.candidates, group=True, score=r.score)
+                r = Resolution("ok", r.candidates, group=True, score=r.score, scope="group", why="folder", folder=r.folder, scores=r.scores)
+            self._note_resolution(n, r, st)
             if r.status == "ambiguous":
                 c = spoken_names(r.candidates, st["tracks"])
                 tail = " Say both, or which one." if r.folder or len(c) == 2 else ""
@@ -126,6 +151,7 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         return out, None
 
     def _one(self, track: str, st) -> tuple[dict | None, dict | None]:
+        """For arguments that must be exactly one track (a send's destination, a sidechain trigger, a pan)."""
         ts, err = self._targets(track, st)
         if err:
             return None, err
@@ -134,6 +160,12 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
             return None, self._fail(f"That matches {len(ts)} tracks. Which one: {', '.join(c)}?", needs="choose", candidates=c,
                                     query=track, choice=[t["guid"] for t in ts])
         return ts[0], None
+
+    def _fan(self, ts: list[dict], st: dict, what: str, one: Callable[[dict], dict]) -> dict:
+        """Run `one` on every track. One track: just run. More than bulk_track_limit: one plan, one yes."""
+        if len(ts) == 1:
+            return one(ts[0])
+        return self._bulk(ts, st, what, lambda: self._summed([one(t) for t in ts]))
 
     def _say(self, ts: list[dict], st: dict, limit: int = 4) -> str:
         c = spoken_names(ts[:limit], st["tracks"])
@@ -298,6 +330,7 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         st = self._state()
         if b := self._recording_block("add_fx", st):
             return b
+        track, fx_name = self._split_target(track, fx_name, st)
         ts, err = self._targets(track, st)
         if err:
             return err
@@ -353,24 +386,32 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         st = self._state()
         if b := self._recording_block("add_eq_band", st):
             return b
-        t, err = self._one(track, st)
+        track, fx = self._split_target(track, fx, st, default="ReaEQ")
+        ts, err = self._targets(track, st)
         if err:
             return err
         fx_name = resolve_fx(fx, self._fx_list()) or fx
-        if fx_name not in t["fx"]:
-            a = self.add_fx(t["name"], fx_name)
-            if not a["ok"]:
-                return a
-        d = fx_defaults().get(fx_name, {}).get("bands", {}).get(band_type, {})
-        args = {"guid": t["guid"], "fx": fx_name, "band_type": band_type,
-                "freq_hz": freq_hz if freq_hz is not None else (self.cfg.hpf_default_hz if band_type == "highpass" else d.get("freq_hz")),
-                "gain_db": gain_db if gain_db is not None else d.get("gain_db"), "q": q if q is not None else d.get("q")}
-        if band_type == "highpass":
-            args["slope_db_oct"] = self.cfg.hpf_slope_db_oct
-        r = self._w("add_eq_band", args, f"Voice: {band_type} on {t['name']}")
-        if not r["ok"]:
-            return self._err(r)
-        return self._done(f"Added {band_type} at {args['freq_hz']:g} Hz on {t['name']}.", **r["result"], **{k: v for k, v in args.items() if k != "guid"})
+        banded = [k for k, v in fx_defaults().items() if isinstance(v, dict) and v.get("bands")]
+        if fx_name not in banded:
+            return self._fail(f"I can only add filter bands to {', '.join(banded)}. For {fx}, set its own parameters instead.", needs="stop")
+
+        def one(t):
+            if fx_name not in t["fx"]:
+                a = self.add_fx("guid:" + t["guid"], fx_name)
+                if not a["ok"]:
+                    return a
+            d = fx_defaults().get(fx_name, {}).get("bands", {}).get(band_type, {})
+            args = {"guid": t["guid"], "fx": fx_name, "band_type": band_type,
+                    "freq_hz": freq_hz if freq_hz is not None else (self.cfg.hpf_default_hz if band_type == "highpass" else d.get("freq_hz")),
+                    "gain_db": gain_db if gain_db is not None else d.get("gain_db"), "q": q if q is not None else d.get("q")}
+            if band_type == "highpass":
+                args["slope_db_oct"] = self.cfg.hpf_slope_db_oct
+            r = self._w("add_eq_band", args, f"Voice: {band_type} on {t['name']}")
+            if not r["ok"]:
+                return self._err(r)
+            return self._done(f"Added {band_type} at {args['freq_hz']:g} Hz on {t['name']}.", track=t["name"],
+                              **r["result"], **{k: v for k, v in args.items() if k != "guid"})
+        return self._fan(ts, st, f"Add a {band_type} band on {len(ts)} tracks", one)
 
     def set_fx_param(self, track: str | None, fx: str | None, param: str, value: float | str,
                      mode: Literal["absolute", "relative", "percent_of_range"] = "absolute",
@@ -385,13 +426,11 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
             if not t:
                 return self._fail("Nothing was touched yet. Which track?", needs="choose")
         else:
+            track, fx = self._split_target(track, fx, st)
             ts, err = self._targets(track, st)
             if err:
                 return err
-            if len(ts) > 1:
-                return self._bulk(ts, st, f"Change {param} on {len(ts)} tracks",
-                                  lambda: self._summed([self._set_fx_param_on(x, lt, fx, param, value, mode, unit) for x in ts]))
-            t = ts[0]
+            return self._fan(ts, st, f"Change {param} on {len(ts)} tracks", lambda x: self._set_fx_param_on(x, lt, fx, param, value, mode, unit))
         return self._set_fx_param_on(t, lt, fx, param, value, mode, unit)
 
     def _bulk(self, ts: list[dict], st: dict, what: str, run) -> dict:
@@ -731,10 +770,12 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         self.calls.append((tool, dict(args)))
         if tool not in self.TOOL_NAMES:
             return self._fail(f"Unknown tool {tool}.")
-        self.choice, self._tool, self._notes, self._touched = None, tool, [], []
+        self.choice, self._tool, self._notes, self._touched, self.trace = None, tool, [], [], []
         try:
             res = getattr(self, tool)(**args)
             self._after_run(tool, args, res)
+            self.run_log.append({"tool": tool, "args": args, "targets": self.trace, "ok": bool(res.get("ok")), "needs": res.get("needs"),
+                                 "summary": res.get("summary")})
             return res
         except Exception as e:  # tools never raise to the agent
             import logging
@@ -772,10 +813,14 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         picked = answer_choice(text, cand, st["tracks"])
         if not picked:
             return None
-        if len(picked) > 1 and len(picked) < len(cand):           # still more than one left: ask again with fewer
+        if len(picked) > 1 and len(picked) < len(cand) and not answer_is_final(text):           # still more than one left: ask again with fewer
             self.choice = {**c, "guids": [t["guid"] for t in picked], "expires": self._clock() + CHOICE_SECONDS}
             names = spoken_names(picked, st["tracks"])
-            return self._fail(f"Which one: {', '.join(names)}?", needs="choose", candidates=names, query=c["query"], choice=self.choice["guids"])
+            out = self._fail(f"Which one: {', '.join(names)}?", needs="choose", candidates=names, query=c["query"], choice=self.choice["guids"])
+            self.run_log.append({"tool": c["tool"], "args": c["args"], "ok": False, "needs": "choose", "summary": out["summary"],
+                                 "targets": [{"query": text, "status": "ambiguous", "why": "narrowed", "scope": "single", "folder": None,
+                                              "tracks": names, "scores": []}]})
+            return out
 
         def sub(v):
             if isinstance(v, str):

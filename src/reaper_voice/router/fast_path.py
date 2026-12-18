@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from ..matching.fx import spoken_numbers
+from ..matching.words import cfg
 from .intents import Intent
 
 _FILLER = re.compile(r"^(?:(?:please|hey|ok|okay|reaper|can you|could you)\s+)+|\s+please$")
@@ -17,8 +18,14 @@ TRANSPORT = {
 }
 EDITS = {"undo": "undo", "undo that": "undo", "undo it": "undo", "undo the last one": "undo", "redo": "redo", "save": "save", "save project": "save", "select all": "select_all",
          "unselect all": "unselect_all", "deselect all": "unselect_all"}
-YES = {"yes", "yeah", "yep", "go ahead", "do it", "confirm", "confirmed", "sure", "okay do it"}
-NO = {"no", "nope", "cancel", "never mind", "nevermind", "don't", "dont", "abort"}
+_CONFIRM = cfg()["confirm"]                     # data/targeting.toml
+YES, NO = set(_CONFIRM["yes"]), set(_CONFIRM["no"])
+
+
+def is_yes(t: str) -> bool:
+    """"yes", "go ahead", and "yes add it" / "yes do it please": a yes word, then only filler."""
+    ws = t.split()
+    return t in YES or bool(ws and ws[0] in _CONFIRM["yes_lead"] and all(w in _CONFIRM["filler"] for w in ws[1:]))
 
 _SIZE = {"slightly": 0.5, "a bit": 1.0, "a little": 1.0, "a little bit": 1.0, "a lot": 3.0, "much": 3.0}
 _LOUDER = re.compile(r"^(?:(?:make|turn|bring|put)\s+(?:it|that|them|those)\s+)?(?:(slightly|a bit|a little bit|a little|a lot|much)\s+)?(louder|quieter|softer|up|down)$")
@@ -60,7 +67,7 @@ def route(text: str) -> Intent | None:
         return Intent("transport_control", {"action": TRANSPORT[t]})
     if t in EDITS:
         return Intent("edit_action", {"action": EDITS[t]})
-    if t in YES:
+    if is_yes(t):
         return Intent("confirm_pending", {"answer": "yes"})
     if t in NO:
         return Intent("confirm_pending", {"answer": "no"})

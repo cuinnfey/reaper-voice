@@ -12,6 +12,7 @@ from .agent.tools import Toolbox
 from .config import load_settings
 from .reaper_bridge.client import BridgeOffline, make_client
 from .router import fast_path
+from . import utterlog
 from .stt.normalize import normalize
 from .timing import StageTimer, setup_logging
 
@@ -19,6 +20,7 @@ from .timing import StageTimer, setup_logging
 def handle(text: str, box: Toolbox, agent=None, timer: StageTimer | None = None) -> tuple[str, dict]:
     """Route one utterance. Returns (reply, timing record). A timer from the audio stages may be passed in."""
     box.timer = timer = timer or StageTimer()
+    box.run_log = []
     with timer.stage("route"):
         norm = normalize(text)
         box.focus.new_command()
@@ -37,6 +39,8 @@ def handle(text: str, box: Toolbox, agent=None, timer: StageTimer | None = None)
         with timer.stage("llm"):
             reply = str(agent(norm)).strip()
         path = "agent"
+    if getattr(box.cfg, "utterance_log", True):
+        utterlog.append(box.cfg.log_dir, utterlog.record(text, norm, path, box.run_log, reply))
     return reply, timer.log(path=path, text=norm)
 
 

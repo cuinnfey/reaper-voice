@@ -13,6 +13,7 @@ from rapidfuzz import fuzz, process
 
 from ..config import load_layered
 from .tracks import aliases, role_of, tokens
+from .words import cfg as words_cfg
 
 
 @functools.cache
@@ -244,7 +245,7 @@ def _category_map() -> dict[str, str]:
     return {_compact(w): cat for cat, ws in fx_defaults().get("category_words", {}).items() for w in ws}
 
 
-MONO_WORDS = {"kick", "snare", "tom", "hat", "hihat", "bass", "vocal"}     # single-mic sources (tokens() form)
+MONO_WORDS = set(words_cfg()["fx"]["mono_sources"])     # single-mic sources (tokens() form), data/targeting.toml
 
 
 def want_variant(query_variant: str | None, channels: int | None, track_name: str | None) -> str | None:
@@ -341,7 +342,7 @@ def resolve_fx(query: str, installed: list[str] | Catalog) -> str | None:
     return e.name if e else None
 
 
-VENDOR_WORDS = {"uad", "waves", "wave", "fabfilter", "fab filter", "melda", "izotope", "cockos", "universal audio"}
+VENDOR_WORDS = set(words_cfg()["fx"]["vendors"])
 
 
 def resolve_fx_entry(query: str, installed, track_name: str | None = None, channels: int | None = None,

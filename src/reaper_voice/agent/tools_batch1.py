@@ -180,6 +180,7 @@ class Batch1:
 
     # ---------- FX on/off and wet ----------
     def _fx_target(self, track: str, fx: str | None, st: dict):
+        track, fx = self._split_target(track, fx, st)
         t, err = self._one(track, st)
         if err:
             return None, None, err
@@ -197,6 +198,7 @@ class Batch1:
         st = self._state()
         if b := self._recording_block("fx_enable", st):
             return b
+        track, fx = self._split_target(track, fx, st)
         ts, err = self._targets(track, st)
         if err:
             return err
@@ -212,23 +214,29 @@ class Batch1:
                 return self._err(r)
             on = r["result"]["enabled"]
             return self._done(f"{t['fx'][idx]} on {t['name']} is {'on' if on else 'bypassed'}.", enabled=on, track=t["name"], fx=t["fx"][idx])
-        if len(ts) == 1:
-            return one(ts[0])
-        return self._bulk(ts, st, f"Switch {fx or 'the effect'} on {len(ts)} tracks", lambda: self._summed([one(t) for t in ts]))
+        return self._fan(ts, st, f"Switch {fx or 'the effect'} on {len(ts)} tracks", one)
 
     def set_fx_mix(self, track: str, fx: str | None, wet_percent: float) -> dict:
         """Set an effect's wet/dry mix in percent (0 dry, 100 fully wet). "Make the reverb 30 percent wet" = wet_percent 30."""
         st = self._state()
         if b := self._recording_block("set_fx_mix", st):
             return b
-        t, idx, err = self._fx_target(track, fx, st)
+        track, fx = self._split_target(track, fx, st)
+        ts, err = self._targets(track, st)
         if err:
             return err
         w = max(0.0, min(100.0, float(wet_percent)))
-        r = self._w("set_fx_mix", {"guid": t["guid"], "fx_index": idx, "wet_percent": w}, f"Voice: wet {w:g}%")
-        if not r["ok"]:
-            return self._err(r)
-        return self._done(f"{t['fx'][idx]} on {t['name']} is {r['result']['wet_percent']:g} percent wet.", **r["result"])
+
+        def one(t):
+            idx = 0 if not fx and len(t["fx"]) == 1 else (self._fx_index(t, fx) if fx else None)
+            if idx is None:
+                return (self._fail(f"{t['name']} has no {fx}.", needs="retry", candidates=t["fx"]) if fx
+                        else self._fail(f"Which effect on {t['name']}: {', '.join(t['fx']) or 'none'}?", needs="choose", candidates=t["fx"]))
+            r = self._w("set_fx_mix", {"guid": t["guid"], "fx_index": idx, "wet_percent": w}, f"Voice: wet {w:g}%")
+            if not r["ok"]:
+                return self._err(r)
+            return self._done(f"{t['fx'][idx]} on {t['name']} is {r['result']['wet_percent']:g} percent wet.", track=t["name"], **r["result"])
+        return self._fan(ts, st, f"Set wet to {w:g} percent on {len(ts)} tracks", one)
 
     # ---------- loop and position ----------
     def set_loop(self, start: str | None = None, end: str | None = None, region_or_marker: str | None = None,

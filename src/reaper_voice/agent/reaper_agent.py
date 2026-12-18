@@ -160,6 +160,9 @@ class VoiceAgent:
         return self.extra if self.extra is not None and EXTRA_RE.search(text) else self.agent
 
     def __call__(self, text: str):
+        for a in (self.agent, self.extra, self.session, self.audio, self.edit):
+            if a is not None and hasattr(a, "messages"):
+                a.messages.clear()          # one utterance, one conversation: what was said before lives in the focus and the pending choice, not in the model's history (the 3B model echoed old "Which one" replies)
         ag = self.pick(text)
         r = ag(text)
         names = EDIT_TOOLS if ag is self.edit else AUDIO_TOOLS if ag is self.audio else SESSION_TOOLS if ag is self.session else EXTRA_TOOLS if ag is self.extra else CORE_TOOLS

@@ -1,0 +1,218 @@
+# Real spoken commands, replayed against the mock of the real 52-track session (python -m reaper_voice.replay).
+# src: heard = from ~/.reaper_voice/logs/voice.log on 2026-12-18, reported = the owner said it failed.
+# was: how it went when it happened (ok | code = our matching or replies | model = the LLM | stt = Whisper). Expected outcomes are written
+# by hand from what the owner meant, not from what the code did.
+# call: the tool call the model should make. The replay checks everything after the model.
+cases:
+# ---- the owner's latest report ----
+- id: r01
+  src: reported
+  was: code
+  note: "owner: 'add a high pass filter on the heq for the kick tracks' answered Which one (all drums). Tool is group-capable now; H-EQ has no band tool, so it says so and adds nothing."
+  say: add a high pass filter on the heq for the kick tracks
+  call: {tool: add_eq_band, args: {track: kick tracks, fx: heq}}
+  expect: {status: failed, tracks: [kick in, kick out], reply_has: ReaEQ, fx_not_on: [kick in, kick out]}
+- id: r02
+  src: reported
+  was: code
+  note: the same words with the plugin said inside the track phrase
+  say: add a high pass filter on the heq for the kick tracks
+  call: {tool: add_eq_band, args: {track: the heq on the kick tracks, fx: ReaEQ}}
+  expect: {status: failed, tracks: [kick in, kick out], reply_has: ReaEQ}
+- id: r03
+  src: reported
+  was: code
+  say: add a high pass filter on the kick tracks
+  call: {tool: add_eq_band, args: {track: the kick tracks}}
+  expect: {status: ok, tracks: [kick in, kick out], fx_on: {kick in: ReaEQ, kick out: ReaEQ}}
+- id: r04
+  src: heard
+  was: code
+  note: "'add a high pass filter on the kick' used to pick kick out alone, without asking"
+  say: add a high pass filter on the kick
+  call: {tool: add_eq_band, args: {track: the kick}}
+  expect: {status: ok, tracks: [kick in, kick out]}
+# ---- plugin names and group words ----
+- id: r05
+  src: reported
+  was: code
+  say: add the plugin h-eq to the drum tracks
+  call: {tool: add_fx, args: {track: the drum tracks, fx_name: h-eq}}
+  expect: {status: asked, tracks: [kick in, kick out, sn top, sn bot, oh l 2, oh r 2, oh l, oh r, room], reply_has: "Yes?"}
+- id: r06
+  src: heard
+  was: ok
+  turns:
+  - {say: add h-eq to all drum tracks, call: {tool: add_fx, args: {track: all drum tracks, fx_name: h-eq}}, expect: {status: asked}}
+  - {say: yes add it, expect: {status: ok, fx_on: {kick in: H-EQ, room: H-EQ}, fx_not_on: [junk]}}
+- id: r07
+  src: heard
+  was: model
+  note: model said nothing; with the right call the plan appears
+  say: add heq to the drum tracks
+  call: {tool: add_fx, args: {track: the drum tracks, fx_name: heq}}
+  expect: {status: asked, reply_has: 9 tracks}
+- id: r08
+  src: heard
+  was: code
+  say: add heq to every track
+  call: {tool: add_fx, args: {track: every track, fx_name: heq}}
+  expect: {status: asked, reply_has: "Yes?"}
+- id: r09
+  src: reported
+  was: code
+  note: owner said h e q and it did not match
+  say: add h e q to the snare top
+  call: {tool: add_fx, args: {track: snare top, fx_name: h e q}}
+  expect: {status: ok, tracks: [sn top], fx_on: {sn top: H-EQ}}
+- id: r10
+  src: reported
+  was: code
+  say: add heq on the kick tracks
+  call: {tool: add_fx, args: {track: the heq on the kick tracks, fx_name: heq}}
+  expect: {status: ok, tracks: [kick in, kick out], fx_on: {kick in: H-EQ, kick out: H-EQ}}
+- id: r11
+  src: reported
+  was: code
+  note: the plugin said before the tracks, in the track argument
+  turns:
+  - {say: add heq to the kick tracks, call: {tool: add_fx, args: {track: the kick tracks, fx_name: heq}}, expect: {status: ok}}
+  - {say: bypass the heq on the kick tracks, expect: {status: ok, tracks: [kick in, kick out]}}
+- id: r12
+  src: reported
+  was: code
+  turns:
+  - {say: add heq to the kick tracks, call: {tool: add_fx, args: {track: the kick tracks, fx_name: heq}}, expect: {status: ok}}
+  - say: turn off the kick's heq
+    call: {tool: fx_enable, args: {track: the kick's heq, enabled: false}}
+    expect: {status: ok, tracks: [kick in, kick out]}
+- id: r13
+  src: reported
+  was: code
+  note: wet on an effect named inside the track words
+  turns:
+  - {say: add reaverbate to the kick tracks, call: {tool: add_fx, args: {track: the kick tracks, fx_name: reaverbate}}, expect: {status: ok}}
+  - say: make the reaverbate on the kick tracks 30 percent wet
+    call: {tool: set_fx_mix, args: {track: the reaverbate on the kick tracks, fx: null, wet_percent: 30}}
+    expect: {status: ok, tracks: [kick in, kick out]}
+# ---- groups and folders ----
+- id: r14
+  src: reported
+  was: code
+  say: mute the drum tracks
+  expect: {status: ok, tracks: [kick in, kick out, sn top, sn bot, oh l 2, oh r 2, oh l, oh r, room]}
+- id: r15
+  src: heard
+  was: ok
+  say: mute the drums
+  expect: {status: ok, tracks: [kick in, kick out, sn top, sn bot, oh l 2, oh r 2, oh l, oh r, room]}
+- id: r16
+  src: heard
+  was: code
+  note: the kick = folder KICK = its two children (it also offered tr8s bd)
+  say: record enable kick
+  call: {tool: record_arm, args: {targets: kick}}
+  expect: {status: ok, tracks: [kick in, kick out]}
+- id: r17
+  src: heard
+  was: stt
+  note: Whisper looped the track number; the part that was meant
+  say: record enable kick in and kick out
+  call: {tool: record_arm, args: {targets: [kick in, kick out]}}
+  expect: {status: ok, tracks: [kick in, kick out]}
+- id: r18
+  src: heard
+  was: ok
+  say: record enable the drums
+  call: {tool: record_arm, args: {targets: the drums}}
+  expect: {status: ok, tracks: [kick in, kick out, sn top, sn bot, oh l 2, oh r 2, oh l, oh r, room]}
+- id: r19
+  src: heard
+  was: stt
+  note: "'select' heard as 'keep'; with the right words"
+  say: select the drums
+  call: {tool: select_tracks, args: {targets: the drums}}
+  expect: {status: ok, tracks: [kick in, kick out, sn top, sn bot, oh l 2, oh r 2, oh l, oh r, room]}
+- id: r20
+  src: heard
+  was: ok
+  say: arm song1 20 kick in
+  expect: {status: ok, tracks: [kick in]}
+- id: r21
+  src: reported
+  was: code
+  say: solo the kick
+  expect: {status: ok, tracks: [kick in, kick out]}
+- id: r22
+  src: reported
+  was: code
+  note: junk stays out of a group unless named
+  say: mute all the drums
+  expect: {status: ok, tracks: [kick in, kick out, sn top, sn bot, oh l 2, oh r 2, oh l, oh r, room]}
+# ---- which one: only for a real tie, only the tied ----
+- id: r23
+  src: heard
+  was: code
+  note: the first two used to be no answer
+  turns:
+  - say: mute the piano l
+    expect: {status: asked, tracks: [55 piano L, 57 piano L, 59 piano L]}
+  - {say: the first two, expect: {status: ok, tracks: [55 piano L, 57 piano L]}}
+- id: r24
+  src: heard
+  was: ok
+  turns:
+  - {say: mute the piano l, expect: {status: asked}}
+  - {say: both, expect: {status: ok}}
+- id: r25
+  src: heard
+  was: ok
+  turns:
+  - {say: mute the piano l, expect: {status: asked}}
+  - {say: not the fifty five, expect: {status: asked, tracks: [57 piano L, 59 piano L]}}
+  - {say: both, expect: {status: ok, tracks: [57 piano L, 59 piano L]}}
+- id: r26
+  src: reported
+  was: code
+  note: a drum machine track is not offered for "the kick"
+  say: arm the kick
+  call: {tool: record_arm, args: {targets: the kick}}
+  expect: {status: ok, tracks: [kick in, kick out]}
+# ---- it / them / louder follow the focus ----
+- id: r27
+  src: reported
+  was: ok
+  turns:
+  - {say: arm the snare, expect: {status: ok}}
+  - {say: mute them, expect: {status: ok, tracks: [sn top, sn bot]}}
+- id: r28
+  src: reported
+  was: ok
+  turns:
+  - {say: arm the room, expect: {status: ok}}
+  - {say: louder, expect: {status: ok, tracks: [room]}}
+# ---- confirmation words ----
+- id: r29
+  src: heard
+  was: code
+  note: "'yes add it' went to the model and re-asked"
+  turns:
+  - {say: add heq to the drum tracks, call: {tool: add_fx, args: {track: the drum tracks, fx_name: heq}}, expect: {status: asked}}
+  - {say: yes do it please, expect: {status: ok, fx_on: {kick in: H-EQ}}}
+- id: r30
+  src: reported
+  was: code
+  note: group bypass of an effect only some of the tracks have is reported as a count, not as a "which one"
+  turns:
+  - {say: add heq to the kick tracks, call: {tool: add_fx, args: {track: the kick tracks, fx_name: heq}}, expect: {status: ok}}
+  - {say: bypass the heq on the drum tracks, call: {tool: fx_enable, args: {track: the heq on the drum tracks, enabled: false}}, expect: {status: asked, reply_has: "Switch heq on 9 tracks"}}
+  - {say: "yes", expect: {status: failed, reply_has: Done on 2 of 9}}
+
+# Misses where the model, not our code, went wrong. Counted in the done file, not replayed (the model is not in this loop).
+model_misses:
+- {say: add heq to the drum tracks, what: "the model made no tool call and said nothing", src: heard}
+- {say: h-eq, what: "model repeated an old 'Which one' reply: the agent kept the whole chat history", fix: "history cleared before every utterance", src: heard}
+- {say: add high pass filter on the h-eq, what: "same echo of the old reply", fix: "history cleared", src: heard}
+- {say: for the kick tracks, what: "same echo of the old reply", fix: "history cleared", src: heard}
+- {say: add a high pass filter on the heq for the kick tracks, what: "same echo, 4th time in a row", fix: "history cleared", src: reported}
+- {say: add heq to every track, what: "model reply was 'let's try again' with no result", src: heard}

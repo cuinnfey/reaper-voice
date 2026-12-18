@@ -6,11 +6,11 @@ from __future__ import annotations
 import time
 from typing import Callable
 
+from .matching.words import words
+
 FOCUS_COMMANDS = 5
 FOCUS_SECONDS = 120.0
-PRONOUNS = {"it", "them", "they", "those", "these", "that", "this", "that track", "this track", "those tracks", "these tracks",
-            "the same one", "same one", "the same", "same", "the same ones", "the same track", "the same tracks", "same track",
-            "same tracks", "that one", "this one", "those ones", "them both", "both of them"}
+PRONOUNS = frozenset(words("pronouns"))     # data/targeting.toml
 REPEAT_TOOLS = ("adjust_volume_db", "set_fx_param")
 
 

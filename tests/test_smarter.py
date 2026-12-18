@@ -99,10 +99,19 @@ def test_add_fx_to_a_short_group_runs_at_once(rig):
     assert len([t for t in m.get_state()["tracks"] if t["fx"]]) >= 2
 
 
-def test_add_fx_singular_ambiguous_asks_which(rig):
+def test_add_fx_folder_name_means_its_children(rig):
     m, box = rig
     r = box.run("add_fx", {"track": "the kick", "fx_name": "reaeq"})
-    assert r["needs"] == "choose" and "kick in" in r["candidates"]
+    assert r["ok"] and sorted(r["tracks"]) == ["Song1 20 kick in", "Song1 21 kick out"]
+
+
+def test_add_fx_real_tie_asks_and_lists_only_the_tied(tmp_path):
+    from reaper_voice.reaper_bridge.mock import _track
+    m = MockReaperClient({"project": {"guid": "{P}", "path": "/x/a.RPP", "name": "a"},
+                          "tracks": [_track("Lead Vox", 0), _track("Double Vox", 0), _track("Bass", 0), _track("Drums", 0)]})
+    box = Toolbox(m, Settings(state_dir=str(tmp_path)))
+    r = box.run("add_fx", {"track": "the vox", "fx_name": "reaeq"})
+    assert r["needs"] == "choose" and sorted(r["candidates"]) == ["Double Vox", "Lead Vox"]
 
 
 def test_bypass_and_param_on_a_group(rig):

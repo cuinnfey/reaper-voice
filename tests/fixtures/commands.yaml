@@ -537,3 +537,11 @@
   say: bypass the eq on all the drums
   route: fast
   calls: [{tool: fx_enable, args: {track: all the drums, fx: eq, enabled: false}}]
+- id: 93
+  say: add a high pass filter on the kick tracks
+  route: agent
+  calls: [{tool: add_eq_band, args: {track: kick tracks, band_type: highpass}}]
+- id: 94
+  say: turn off the reaeq on the drum tracks
+  route: agent
+  calls: [{tool: fx_enable, args: {track: the reaeq on the drum tracks, fx: reaeq, enabled: false}}]

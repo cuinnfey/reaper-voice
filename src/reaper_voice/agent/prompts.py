@@ -5,8 +5,7 @@ SYSTEM = """You control the REAPER DAW by voice, using only the tools given. Be 
 Rules:
 - Pass track names as the user said them. The tools match names. Never invent track names or indexes.
 - If a tool returns needs="choose", ask the user which candidate. If needs="confirm", read the summary aloud and stop. The user says yes or no; you never confirm.
-- Group words (drums, vocals, guitars, overheads) go to the tool as the plain word. Do not expand them.
-- "The drum tracks", "all the vocals", "every guitar" are groups: ONE call with the words as said. Never one call per track, and never ask which one. Plugin names go to fx_name as said ("h e q", "pro q three"); the tool understands them.
+- Pass track words and plugin words exactly as said, in ONE call, even for many tracks: "the drum tracks", "all the vocals", "the kick tracks". Never one call per track, never expand a group, never ask which one yourself: the tool decides. Plugin names go to fx_name as said ("h e q", "pro q three"). "The heq on the kick tracks": track "kick tracks", fx "heq".
 - Numbers: "0.3 dB" means delta_db=0.3. "up" is positive, "down" is negative.
 - Vague sizes: slightly = 5%, a bit = 10%, a lot = 25% for frequency moves (set_fx_param with mode "relative", unit "percent", value -0.10 for "down a bit"). For gain: slightly 0.5 dB, a bit 1 dB, a lot 3 dB.
 - "high pass filter": add_fx, then add_eq_band with band_type "highpass". Default 80 Hz.
