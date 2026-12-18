@@ -42,7 +42,9 @@ class Settings:
     dry_run: bool = False
     log_dir: str = ""                    # "" = <user dir>/logs
     log_level: str = "INFO"
+    llm_backend: str = "ollama"          # "ollama" (developers) or "mlx" (the Mac app: in-process, no server)
     llm_model: str = "qwen2.5:3b-instruct"
+    mlx_model: str = "mlx-community/Qwen2.5-3B-Instruct-4bit"   # Hub repo id or a folder; used when llm_backend = "mlx"
     ollama_host: str = "http://localhost:11434"
     llm_keep_alive: str = "30m"
     whisper_model: str = "mlx-community/whisper-small.en-mlx"

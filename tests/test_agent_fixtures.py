@@ -1,11 +1,11 @@
-"""Agent-level fixtures with a real LLM. Skipped (with the reason) when Ollama or the model is unavailable."""
+"""Agent-level fixtures with a real LLM. Skipped (with the reason) when the backend (Ollama, or in-process MLX with REAPER_VOICE_LLM_BACKEND=mlx) or its model is unavailable."""
 import json
 import time
 from pathlib import Path
 
 import pytest
 
-from reaper_voice.agent.reaper_agent import build_agent, ollama_status
+from reaper_voice.agent.reaper_agent import build_agent, llm_status
 from reaper_voice.agent.tools import Toolbox
 from reaper_voice.config import load_settings
 from reaper_voice.reaper_bridge.mock import MockReaperClient
@@ -16,7 +16,7 @@ from test_fixtures import FIXTURES, match
 pytestmark = pytest.mark.llm
 CFG = load_settings()
 CFG.state_dir = __import__("tempfile").mkdtemp()      # saved render presets, favourites: never the real home folder
-OK, WHY = ollama_status(CFG.ollama_host, CFG.llm_model)
+OK, WHY = llm_status(CFG)
 LAT: list = []
 AGENT = [f for f in FIXTURES if f["route"] == "agent"]
 
@@ -49,7 +49,9 @@ def test_agent_pass_rate():
         ok, why = run_one(fx)
         if not ok:
             fails.append(f"#{fx['id']} {fx['say']!r}: {why}")
-    Path(__file__).parent.parent.joinpath("logs", "agent_latency.json").write_text(json.dumps(LAT, indent=1))
+    out = Path(__file__).parent.parent / "logs" / f"agent_latency_{CFG.llm_backend}.json"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps(LAT, indent=1))
     rate = 1 - len(fails) / len(AGENT)
     print(f"agent pass rate {rate:.0%}", *fails, sep="\n")
     assert rate >= 0.9, fails

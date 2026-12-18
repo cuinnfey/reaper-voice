@@ -20,6 +20,7 @@ models/
 *.gguf
 *.safetensors
 *.onnx
+!data/silero_vad.onnx
 .cache/
 
 # Your own data: kept in ~/.reaper_voice, never in the repo. Guard in case one is copied here.

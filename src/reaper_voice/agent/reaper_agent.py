@@ -1,4 +1,4 @@
-"""Strands agent with typed tools and an Ollama model."""
+"""Strands agents with typed tools. The model is Ollama (developers) or in-process MLX (the Mac app): config llm_backend."""
 from __future__ import annotations
 
 import functools
@@ -123,6 +123,20 @@ def ollama_status(host: str, model: str, timeout: float = 1.5) -> tuple[bool, st
     return True, "ok"
 
 
+def llm_status(cfg) -> tuple[bool, str]:
+    """(usable, reason) for the configured backend: "ollama" (server + pulled model) or "mlx" (in process, model on disk)."""
+    if cfg.llm_backend == "mlx":
+        try:
+            import mlx_lm  # noqa: F401
+        except ImportError:
+            return False, "mlx-lm is not installed (pip install 'reaper-voice[mlx]')"
+        from .. import models
+        if not models.available(cfg.mlx_model):
+            return False, f"model {cfg.mlx_model} is not downloaded yet (open the REAPER Voice app and run setup)"
+        return True, "ok"
+    return ollama_status(cfg.ollama_host, cfg.llm_model)
+
+
 class VoiceAgent:
     """Routes an utterance to the core or the batch-1 agent, plus one retry when the model writes a tool call as text
     instead of making it (qwen2.5:3b does this for some commands, e.g. 'adjust_volume_db with targets "vocals" ...')."""
@@ -152,9 +166,14 @@ class VoiceAgent:
 
 def build_agent(box, settings):
     from strands import Agent
-    from strands.models.ollama import OllamaModel
-    model = OllamaModel(host=settings.ollama_host, model_id=settings.llm_model, keep_alive=settings.llm_keep_alive,
-                        temperature=0.0)
+    if settings.llm_backend == "mlx":
+        from .. import models
+        from .mlx_model import MlxModel
+        model = MlxModel(models.resolve(settings.mlx_model), temperature=0.0)
+    else:
+        from strands.models.ollama import OllamaModel
+        model = OllamaModel(host=settings.ollama_host, model_id=settings.llm_model, keep_alive=settings.llm_keep_alive,
+                            temperature=0.0)
     names = [t["name"] for t in box._state()["tracks"]]
     guard = TurnGuard()
     block = "\n" + project_block({"names": names})

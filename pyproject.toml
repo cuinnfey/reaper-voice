@@ -7,7 +7,8 @@ dependencies = ["strands-agents", "ollama", "rapidfuzz", "pydantic>=2", "pyyaml"
 
 [project.optional-dependencies]
 dev = ["pytest", "lupa"]
-audio = ["numpy", "scipy", "soundfile", "sounddevice", "pynput", "mido", "python-rtmidi", "mlx-whisper", "silero-vad", "onnxruntime"]
+audio = ["numpy", "scipy", "soundfile", "sounddevice", "pynput", "mido", "python-rtmidi", "mlx-whisper", "onnxruntime"]
+mlx = ["mlx-lm"]
 
 [project.scripts]
 reaper-voice = "reaper_voice.main:main"

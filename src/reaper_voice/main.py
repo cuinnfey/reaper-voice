@@ -7,7 +7,7 @@ import queue
 import sys
 import wave
 
-from .agent.reaper_agent import build_agent, ollama_status
+from .agent.reaper_agent import build_agent, llm_status
 from .agent.tools import Toolbox
 from .config import load_settings
 from .reaper_bridge.client import BridgeOffline, make_client
@@ -32,7 +32,7 @@ def handle(text: str, box: Toolbox, agent=None, timer: StageTimer | None = None)
         res = box.run(intent.tool, intent.args)
         path, reply = "fast", res["summary"] + (" (dry run)" if hasattr(box.client, "would") else "")
     elif agent is None:
-        path, reply = "none", "That needs the language model, and Ollama is not available."
+        path, reply = "none", "That needs the language model, and it is not available."
     else:
         with timer.stage("llm"):
             reply = str(agent(norm)).strip()
@@ -277,9 +277,12 @@ def run_voice(a, cfg) -> int:
         box = Toolbox(client, cfg)
         agent = None
         if not a.no_llm:
-            ok, why = ollama_status(cfg.ollama_host, cfg.llm_model)
+            ok, why = llm_status(cfg)
             if ok:
                 agent = build_agent(box, cfg)
+                if cfg.llm_backend == "mlx":
+                    hud.write("starting", f"Loading {cfg.mlx_model} ...")
+                    agent.agent.model.warm()
             else:
                 print(f"[no LLM: {why}] fast-path commands only.", file=sys.stderr)
         voice_loop(box, cfg, agent, a.ptt, Hud(getattr(client, "dir", None) if a.hud else None, echo=print))
@@ -328,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     box = Toolbox(client, cfg)
     agent = None
     if not a.no_llm:
-        ok, why = ollama_status(cfg.ollama_host, cfg.llm_model)
+        ok, why = llm_status(cfg)
         if ok:
             agent = build_agent(box, cfg)
         else:

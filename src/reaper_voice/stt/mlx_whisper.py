@@ -6,7 +6,8 @@ import numpy as np
 
 class MlxWhisperTranscriber:
     def __init__(self, model: str, language: str | None = "en"):
-        self.model, self.language = model, language
+        from .. import models
+        self.model, self.language = models.resolve(model), language
 
     def warm(self) -> None:
         """Load weights now (0.5 s of silence) so the first real command is not slow."""
