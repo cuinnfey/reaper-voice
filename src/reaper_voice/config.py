@@ -77,6 +77,8 @@ class Settings:
     date_format: str = "%Y-%m-%d"
     default_project_dir: str = ""        # folder for a project with no file yet; "" = REAPER's own default save path
     unsaved_project_name: str = "Untitled"
+    fx_window_single: str = "reaper"     # plugin windows after adding an FX to ONE track: "reaper" (REAPER's own setting) | "never" | "always"
+    fx_window_batch: str = "never"       # same, when one request adds FX to several tracks (never opens windows, never touches REAPER's preference)
     fx_default_style: str = "taste"      # "taste" = your go-to plugins from fx_defaults.toml (yours in the user dir wins) when installed; "stock" = Rea* only
     state_dir: str = ""                  # preset cache, favourites, saved render presets. "" = the user dir (~/.reaper_voice)
     batch2_confirm_timeout_s: float = 30  # batch 2 plans are longer than a fader move

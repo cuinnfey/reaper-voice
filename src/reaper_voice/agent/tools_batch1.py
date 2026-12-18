@@ -409,7 +409,7 @@ class Batch1:
                    f"{'use the' if have is not None else 'add a'} {e.name} on {tg['name']}, {amount} ducking.")
 
         def run():
-            args = {"trigger": tr["guid"], "target": tg["guid"], "amount": amount}
+            args = {"trigger": tr["guid"], "target": tg["guid"], "amount": amount, "fx_window": self.cfg.fx_window_batch}
             args.update({"fx_index": have} if have is not None else {"fx": e.raw})
             r = self._w("setup_sidechain", args, f"Voice: sidechain {tr['name']} to {tg['name']}")
             if not r["ok"]:

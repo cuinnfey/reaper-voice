@@ -313,7 +313,7 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         def run():
             done, bad = [], None
             for t, e in plan:
-                r = self._add_fx_to(t, e, position, preset, open_ui)
+                r = self._add_fx_to(t, e, position, preset, open_ui, len(plan) > 1)
                 if not r["ok"]:
                     if len(plan) == 1:
                         return r
@@ -333,8 +333,10 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
             return self._confirm(f"{plan[0][1].name} is an Intel-only or licence-heavy plugin. Add it to {plan[0][0]['name']}.", run)
         return run()
 
-    def _add_fx_to(self, t: dict, e, position: str, preset: str | None, open_ui: bool) -> dict:
-        r = self._w("add_fx", {"guid": t["guid"], "fx": e.raw, "position": position, "preset": preset, "open_ui": open_ui},
+    def _add_fx_to(self, t: dict, e, position: str, preset: str | None, open_ui: bool, batch: bool = False) -> dict:
+        win = self.cfg.fx_window_batch if batch else self.cfg.fx_window_single
+        r = self._w("add_fx", {"guid": t["guid"], "fx": e.raw, "position": position, "preset": preset, "open_ui": open_ui,
+                               "fx_window": win},
                     f"Voice: add {e.name} to {t['name']}")
         if not r["ok"]:
             return self._err(r)
@@ -673,7 +675,8 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
             ok = self._done(f"Organized {len(plan.payload['order'])} tracks.")
         else:
             pairs = plan.payload["pairs"] + (plan.payload["skipped"] if replace else [])
-            r = self._w("copy_fx", {"target_project": plan.payload["target"], "pairs": pairs, "replace_existing": replace},
+            r = self._w("copy_fx", {"target_project": plan.payload["target"], "pairs": pairs, "replace_existing": replace,
+                                   "fx_window": self.cfg.fx_window_batch if len(pairs) > 1 else self.cfg.fx_window_single},
                         "Voice: copy effects")
             ok = self._done(f"Copied effects to {plan.payload['target_name']}.", **r.get("result", {}))
         self.plans.drop(plan.id)

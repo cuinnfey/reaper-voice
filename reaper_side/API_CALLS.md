@@ -94,7 +94,10 @@ The page documents signatures, not behaviour. Notes under a call say what is not
 - `reaper.TrackFX_SetNamedConfigParm(...)` boolean reaper.TrackFX_SetNamedConfigParm(MediaTrack track, integer fx, string parmname, string value)
 - `reaper.TrackFX_SetParamNormalized(...)` boolean reaper.TrackFX_SetParamNormalized(MediaTrack track, integer fx, integer param, number value)
 - `reaper.TrackFX_SetPreset(...)` boolean reaper.TrackFX_SetPreset(MediaTrack track, integer fx, string presetname)
-- `reaper.TrackFX_Show(...)` reaper.TrackFX_Show(MediaTrack track, integer index, integer showFlag)
+- `reaper.TrackFX_Show(...)` reaper.TrackFX_Show(MediaTrack track, integer index, integer showFlag) showflag 0 = hide chain, 1 = show chain, 2 = hide floating window, 3 = show floating window
+- `reaper.TrackFX_GetChainVisible(...)` reaper.TrackFX_GetChainVisible(MediaTrack track): index of effect visible in chain, -1 chain hidden, -2 chain visible but no effect selected
+- `reaper.TrackFX_GetFloatingWindow(...)` reaper.TrackFX_GetFloatingWindow(MediaTrack track, integer index): HWND of the floating window for the effect, if any
+- `reaper.TrackFX_GetFXGUID(...)` reaper.TrackFX_GetFXGUID(MediaTrack track, integer fx): GUID of the effect
 - `reaper.TrackList_AdjustWindows(...)` reaper.TrackList_AdjustWindows(boolean isMinor)
 - `reaper.Undo_BeginBlock2(...)` reaper.Undo_BeginBlock2(ReaProject proj)
 - `reaper.Undo_DoRedo2(...)` integer reaper.Undo_DoRedo2(ReaProject proj)

@@ -1034,6 +1034,42 @@ function ops.edit_action(a)
   return {}
 end
 
+-- FX windows --------------------------------------------------------------------------------
+-- REAPER's preference "Auto-float newly created FX windows" opens a window for every insert. We never change that
+-- preference. A call may carry fx_window = "reaper" (leave what REAPER does), "never" (close what the call opened) or
+-- "always" (float the new FX). Only windows and chains this call opened are closed, never one the owner had open.
+-- Flags (ReaScript API): TrackFX_Show 0 = hide chain, 2 = hide floating window, 3 = show floating window;
+-- TrackFX_GetChainVisible: -1 chain closed; TrackFX_GetFloatingWindow: nil when no floating window.
+local FXW_MODES = { reaper = true, never = true, always = true }
+local function fxw_mode(a, default)
+  local m = a and a.fx_window
+  if FXW_MODES[m] then return m end
+  return default
+end
+
+local function fxw_before(tr)
+  local s = { chain = R.TrackFX_GetChainVisible(tr), open = {} }
+  for i = 0, R.TrackFX_GetCount(tr) - 1 do
+    if R.TrackFX_GetFloatingWindow(tr, i) then s.open[R.TrackFX_GetFXGUID(tr, i)] = true end
+  end
+  return s
+end
+
+-- after the inserts: apply the mode to what is new since `before`
+local function fxw_after(tr, before, mode)
+  if mode == "reaper" then return end
+  for i = 0, R.TrackFX_GetCount(tr) - 1 do
+    local fl = R.TrackFX_GetFloatingWindow(tr, i)
+    if not before.open[R.TrackFX_GetFXGUID(tr, i)] then
+      if mode == "never" and fl then R.TrackFX_Show(tr, i, 2) end
+      if mode == "always" and not fl then R.TrackFX_Show(tr, i, 3) end
+    end
+  end
+  if mode == "never" and before.chain == -1 and R.TrackFX_GetChainVisible(tr) ~= -1 and R.TrackFX_GetCount(tr) > 0 then
+    R.TrackFX_Show(tr, 0, 0)
+  end
+end
+
 -- FX ----------------------------------------------------------------------------------------
 function ops.add_fx(a)
   local trs, c, m = resolve_tracks({ a.guid })
@@ -1053,11 +1089,14 @@ function ops.add_fx(a)
     tries[#tries + 1] = clean_fx_name(a.fx)
   end
   local idx = -1
+  local wmode = a.open_ui and "reaper" or fxw_mode(a, "reaper")
+  local wbefore = fxw_before(tr)
   for _, name in ipairs(tries) do
     idx = R.TrackFX_AddByName(tr, name, false, inst)
     if idx >= 0 then break end
   end
   if idx < 0 then return err("not_found", "fx not found: " .. tostring(a.fx)) end
+  fxw_after(tr, wbefore, wmode)
   if a.preset and a.preset ~= "" then R.TrackFX_SetPreset(tr, idx, a.preset) end
   if a.open_ui then R.TrackFX_Show(tr, idx, 3) end
   set_touched({ guid = a.guid, fx_index = idx })
@@ -1411,7 +1450,9 @@ function ops.copy_fx(a)
     end
     local n = R.TrackFX_GetCount(src)
     local before = R.TrackFX_GetCount(dst)
+    local wbefore = fxw_before(dst)
     for i = 0, n - 1 do R.TrackFX_CopyToTrack(src, i, dst, R.TrackFX_GetCount(dst), false) end
+    fxw_after(dst, wbefore, fxw_mode(a, #a.pairs > 1 and "never" or "reaper"))
     if n > 0 and R.TrackFX_GetCount(dst) - before < n then
       -- shortcut: CopyToTrack did not work across projects here. Fall back to moving the
       -- FXCHAIN block through track state chunks (only when dst has no FX to merge with).
@@ -2036,11 +2077,13 @@ function ops.setup_sidechain(a)
       tries[#tries + 1] = clean_fx_name(a.fx)
     end
     fx = -1
+    local wbefore = fxw_before(tgt)
     for _, name in ipairs(tries) do
       fx = R.TrackFX_AddByName(tgt, name, false, -1)
       if fx >= 0 then break end
     end
     if fx < 0 then return err("not_found", "fx not found: " .. a.fx) end
+    fxw_after(tgt, wbefore, fxw_mode(a, "never"))     -- touches two tracks: a batch
     added = true
   end
   if type(fx) ~= "number" or fx < 0 or fx >= R.TrackFX_GetCount(tgt) then
@@ -2421,7 +2464,7 @@ function ops.make_bus(a)
   local bus_guid = R.GetTrackGUID(bus)
   local fx, notes = nil, {}
   if created and a.plugin then
-    local r, c3, m3 = ops.add_fx({ guid = bus_guid, fx = a.plugin })
+    local r, c3, m3 = ops.add_fx({ guid = bus_guid, fx = a.plugin, fx_window = fxw_mode(a, #(a.sources or {}) > 1 and "never" or "reaper") })
     if not r then return err(c3, m3) end
     if r.offline then return err("refused", a.plugin .. " is offline and did not load") end
     fx = r

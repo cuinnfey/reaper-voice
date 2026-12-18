@@ -173,7 +173,8 @@ class Batch2Session:
 
         def run():
             args = {"sources": [t["guid"] for t in feeders], "name": bus_name, "kind": kind, "send_db": level,
-                    "pre_fader": pre_fader, "after": last["guid"]}
+                    "pre_fader": pre_fader, "after": last["guid"],
+                    "fx_window": self.cfg.fx_window_batch if len(feeders) > 1 else self.cfg.fx_window_single}
             args.update({"bus": existing["guid"]} if existing else {"plugin": entry.raw})
             r = self._w("make_bus", args, f"Voice: make FX bus {bus_name}")
             if not r["ok"]:

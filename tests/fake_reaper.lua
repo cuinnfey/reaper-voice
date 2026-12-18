@@ -385,12 +385,26 @@ function F.new(opts)
     end
     local pos = #tr.fx
     if inst <= -1000 then pos = math.min(#tr.fx, -1000 - inst) end
+    R.fx_serial = (R.fx_serial or 0) + 1
+    fx.guid = "{FX-" .. tostring(R.fx_serial) .. "}"
+    if opts.autofloat then fx.float = true end             -- REAPER pref "Auto-float newly created FX windows"
+    if opts.autochain then tr.chain_vis = pos end
     table.insert(tr.fx, pos + 1, fx)
     return pos
   end
   function R.TrackFX_Delete(tr, i) table.remove(tr.fx, i + 1); return true end
   function R.TrackFX_SetPreset(tr, i, name) R.preset = name; return true end
-  function R.TrackFX_Show(tr, i, flag) R.shown = { i, flag } end
+  function R.TrackFX_Show(tr, i, flag)
+    R.shown = { i, flag }
+    R.show_calls = R.show_calls or {}
+    R.show_calls[#R.show_calls + 1] = { i, flag }
+    local fx = tr.fx[i + 1]
+    if flag == 0 then tr.chain_vis = nil elseif flag == 1 then tr.chain_vis = i
+    elseif flag == 2 and fx then fx.float = nil elseif flag == 3 and fx then fx.float = true end
+  end
+  function R.TrackFX_GetFloatingWindow(tr, i) local fx = tr.fx[i + 1]; return fx and fx.float and "HWND" or nil end
+  function R.TrackFX_GetChainVisible(tr) return tr.chain_vis or -1 end
+  function R.TrackFX_GetFXGUID(tr, i) local fx = tr.fx[i + 1]; return fx and fx.guid end
   function R.TrackFX_GetNamedConfigParm(tr, i, name)
     local fx = tr.fx[i + 1]
     if name == "renamed_name" then return fx.renamed ~= nil, fx.renamed or "" end
