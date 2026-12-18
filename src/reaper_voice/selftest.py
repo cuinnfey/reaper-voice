@@ -1,7 +1,7 @@
 """reaper-voice --selftest [--llm] [--stt]: checks that the installed copy (the Mac app or a developer venv) can run.
 
 Default: every library imports, the VAD model runs, the fast path runs on the mock REAPER, the mic list reads.
---llm loads the MLX language model and runs one command through the agent; --stt loads Whisper and transcribes one
+--llm loads the configured language model (Ollama, the app's Ollama, or MLX) and runs one command through the agent; --stt loads Whisper and transcribes one
 second of silence. Load one at a time on a 16 GB Mac (do not pass both unless you have the memory).
 Exit code 0 = all checks passed.
 """
@@ -83,17 +83,22 @@ def run(llm: bool = False, stt: bool = False) -> int:
             from .agent.reaper_agent import build_agent, llm_status
             from .agent.tools import Toolbox
             from .reaper_bridge.mock import MockReaperClient
-            cfg.llm_backend = "mlx"
+            if cfg.llm_backend not in ("auto", "ollama"):
+                cfg.llm_backend = "mlx"                # "mlx" stays MLX; "auto" and "ollama" go through llm_status
             ok, why = llm_status(cfg)
             if not ok:
                 raise RuntimeError(why)
             box = Toolbox(MockReaperClient(), cfg)
             a = build_agent(box, cfg)
-            a.agent.model.warm()
+            if cfg.llm_backend == "mlx":
+                a.agent.model.warm()
+            else:
+                from . import ollama_runtime
+                ollama_runtime.warm(cfg)
             t = time.perf_counter()
             reply = str(a("make the overheads mono")).strip()
-            return f"{time.perf_counter() - t:.1f}s, tools {[c[0] for c in box.calls]}, reply {reply!r}"
-        _check("MLX LLM loads and calls a tool", agent, results)
+            return f"[{cfg.llm_backend} @ {cfg.ollama_host if cfg.llm_backend == 'ollama' else 'in process'}] {time.perf_counter() - t:.1f}s, tools {[c[0] for c in box.calls]}, reply {reply!r}"
+        _check("LLM loads and calls a tool", agent, results)
 
     print("SELFTEST", "PASSED" if all(results) else "FAILED")
     return 0 if all(results) else 1

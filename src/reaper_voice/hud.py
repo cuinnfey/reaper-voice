@@ -48,13 +48,20 @@ class Hud:
             pass
 
 
+def _exit_now(code: int = 0) -> None:
+    """os._exit skips atexit, so stop the app's own Ollama (if we started one) first."""
+    from . import ollama_runtime
+    ollama_runtime.stop()
+    os._exit(code)
+
+
 class Liveness:
     """What the REAPER toggle reads instead of running `ps`: <spool>/voice.alive holds a unix time, rewritten every second
     from a daemon thread that starts before any model loads. <spool>/voice.stop (written by the toggle) makes this thread
     clean up and end the process at once with os._exit, so a stop never waits for Whisper or the LLM to unload."""
 
-    def __init__(self, hud: Hud, period_s: float = 1.0, exit_fn=os._exit):
-        self.hud, self.period, self.exit_fn = hud, period_s, exit_fn
+    def __init__(self, hud: Hud, period_s: float = 1.0, exit_fn=None):
+        self.hud, self.period, self.exit_fn = hud, period_s, exit_fn or _exit_now
 
     def beat(self) -> bool:
         """One tick. Returns True when a stop was requested (after cleanup)."""

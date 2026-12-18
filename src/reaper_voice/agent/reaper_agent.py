@@ -124,7 +124,11 @@ def ollama_status(host: str, model: str, timeout: float = 1.5) -> tuple[bool, st
 
 
 def llm_status(cfg) -> tuple[bool, str]:
-    """(usable, reason) for the configured backend: "ollama" (server + pulled model) or "mlx" (in process, model on disk)."""
+    """(usable, reason) for the configured backend: "ollama" (server + pulled model), "mlx" (in process, model on disk)
+    or "auto" (the app: system Ollama, else the bundled one, else MLX; this turns cfg.llm_backend into one of the first two)."""
+    if cfg.llm_backend == "auto":
+        from .. import ollama_runtime
+        ollama_runtime.resolve(cfg)
     if cfg.llm_backend == "mlx":
         try:
             import mlx_lm  # noqa: F401

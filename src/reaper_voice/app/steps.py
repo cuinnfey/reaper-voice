@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from .. import models
+from .. import models, ollama_runtime
 from ..config import ROOT, load_settings, user_dir
 from ..setup import install_reaper, scan_plugins
 
@@ -29,6 +29,16 @@ def app_path() -> Path | None:
         if p.suffix == ".app":
             return p
     return None
+
+
+def translocated() -> bool:
+    """macOS runs a quarantined app that was not moved out of Downloads (or the dmg) from a random read-only copy
+    (App Translocation). Paths written from there break the next day, so setup refuses to run."""
+    return "/AppTranslocation/" in str(ROOT) or str(ROOT).startswith("/Volumes/")
+
+
+MOVE_FIRST = ("Move REAPER Voice into your Applications folder first (drag it there in Finder), then open it from "
+              "Applications. macOS runs it from a temporary copy until you do.")
 
 
 def resource_path() -> Path:
@@ -63,6 +73,27 @@ def step_model(name: str, repo: str, say: Say, bar: Bar) -> None:
     say(name, "downloaded")
 
 
+def step_llm(say: Say, bar: Bar) -> None:
+    """The language model (Ollama, qwen2.5:3b-instruct). Skipped when a system Ollama already has it. Otherwise it is pulled
+    through the Ollama inside the app, which keeps partial downloads, so quitting and running setup again resumes."""
+    name, cfg = STEPS[2], load_settings()
+    if ollama_runtime.has_model(ollama_runtime.SYSTEM_HOST, cfg.llm_model):
+        say(name, f"{cfg.llm_model} is already on this Mac's Ollama. Nothing to download.")
+        bar(1.0)
+        return
+    host = ollama_runtime.start()
+    if host and ollama_runtime.has_model(host, cfg.llm_model):
+        say(name, "already downloaded")
+        bar(1.0)
+        return
+    say(name, f"Downloading {cfg.llm_model} (about 1.9 GB; it continues where it stopped if you quit)")
+    try:
+        ollama_runtime.pull(cfg.llm_model, lambda d, t: bar(d / t if t else 0.0), host)
+    finally:
+        ollama_runtime.stop()
+    say(name, "downloaded")
+
+
 def step_scan(say: Say) -> None:
     res = resource_path()
     say(STEPS[3], "Reading REAPER's plugin list")
@@ -89,8 +120,12 @@ def open_mic_settings() -> None:
     subprocess.run(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"], check=False)
 
 
-def run_setup(say: Say, bar: Bar = lambda f: None, *, mic: bool = True, download: bool = True) -> dict:
-    """Run all steps. Returns {step: "ok" | message}. A failed step does not stop the others."""
+def run_setup(say: Say, bar: Bar = lambda f: None, *, mic: bool = True, download: bool = True, fallback_model: bool = False) -> dict:
+    """Run all steps. Returns {step: "ok" | message}. A failed step does not stop the others.
+    fallback_model also downloads the in-process MLX model (about 2 GB), used only when Ollama cannot run."""
+    if translocated():
+        say("Setup", MOVE_FIRST)
+        return {"Setup": MOVE_FIRST}
     cfg = load_settings()
     result: dict[str, str] = {}
     plan = [
@@ -99,7 +134,9 @@ def run_setup(say: Say, bar: Bar = lambda f: None, *, mic: bool = True, download
     ]
     if download:
         plan.insert(1, (STEPS[1], lambda: step_model(STEPS[1], cfg.whisper_model, say, bar)))
-        plan.insert(2, (STEPS[2], lambda: step_model(STEPS[2], cfg.mlx_model, say, bar)))
+        plan.insert(2, (STEPS[2], lambda: step_llm(say, bar)))
+        if fallback_model:
+            plan.insert(3, ("Fallback model", lambda: step_model("Fallback model", cfg.mlx_model, say, bar)))
     if mic:
         plan.append((STEPS[4], lambda: step_mic(say)))
     for name, fn in plan:
@@ -128,7 +165,8 @@ def running_state() -> dict:
     return {
         "scripts": (res / "Scripts" / "reaper_voice_toggle.lua").exists(),
         "speech_model": models.is_local(load_settings().whisper_model),
-        "language_model": models.is_local(load_settings().mlx_model),
+        "language_model": ollama_runtime.has_model(ollama_runtime.SYSTEM_HOST, load_settings().llm_model)
+        or ollama_runtime.pulled(load_settings().llm_model),
         "loop_running": alive.exists() and (__import__("time").time() - alive.stat().st_mtime) < 5,
         "repo_path": (home / "repo_path").read_text().strip() if (home / "repo_path").exists() else "",
         "here": str(ROOT),

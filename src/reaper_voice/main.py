@@ -277,11 +277,19 @@ def run_voice(a, cfg) -> int:
         box = Toolbox(client, cfg)
         agent = None
         if not a.no_llm:
+            auto = cfg.llm_backend == "auto"
+            if auto:
+                hud.write("starting", "Starting the language model ...")
             ok, why = llm_status(cfg)
+            if auto:
+                from . import ollama_runtime
+                hud.write("starting", ollama_runtime.note)
+                if ok and cfg.llm_backend == "ollama":
+                    ollama_runtime.warm(cfg)               # load the model now, so the first command is not slow
             if ok:
                 agent = build_agent(box, cfg)
                 if cfg.llm_backend == "mlx":
-                    hud.write("starting", f"Loading {cfg.mlx_model} ...")
+                    hud.write("starting", f"{ollama_runtime.note if auto else ''} Loading {cfg.mlx_model} ...".strip())
                     agent.agent.model.warm()
             else:
                 print(f"[no LLM: {why}] fast-path commands only.", file=sys.stderr)
@@ -310,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ptt-test", action="store_true", help="print every key pynput sees, then quit with Ctrl-C")
     ap.add_argument("--wav", default=None, help="run one 16 kHz mono wav file through vad+stt+route")
     ap.add_argument("--selftest", action="store_true", help="check that this install can run (libraries, VAD, fast path, mic list)")
-    ap.add_argument("--llm", action="store_true", help="with --selftest: also load the MLX language model (one at a time)")
+    ap.add_argument("--llm", action="store_true", help="with --selftest: also load the language model (one at a time)")
     ap.add_argument("--stt", action="store_true", help="with --selftest: also load Whisper")
     a = ap.parse_args(argv)
     if a.selftest:
@@ -327,6 +335,8 @@ def main(argv: list[str] | None = None) -> int:
             logging.shutdown()
             sys.stdout.flush()
             sys.stderr.flush()
+            from . import ollama_runtime
+            ollama_runtime.stop()                          # os._exit skips atexit: stop the app's own Ollama here
             os._exit(rc)
         return rc
     try:

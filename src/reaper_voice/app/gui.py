@@ -48,6 +48,9 @@ class App(tk.Tk):
         self.btn_un = ttk.Button(row, text="Uninstall from REAPER", command=self.uninstall)
         for b in (self.btn_setup, self.btn_logs, self.btn_mic, self.btn_un):
             b.pack(side="left", padx=4)
+        self.fallback = tk.BooleanVar(value=False)
+        ttk.Checkbutton(self, text="Also download the fallback model (about 2 GB, only used if Ollama cannot run)",
+                        variable=self.fallback).pack()
         self.after(150, self.poll)
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         if (user_dir() / "app_setup_done").exists():
@@ -102,8 +105,11 @@ class App(tk.Tk):
         self.set_busy(True)
         self.log("--- setup ---")
 
+        fallback = self.fallback.get()
+
         def work():
-            res = steps.run_setup(lambda s, t: self.q.put(("say", (s, t))), lambda f: self.q.put(("bar", f)))
+            res = steps.run_setup(lambda s, t: self.q.put(("say", (s, t))), lambda f: self.q.put(("bar", f)),
+                                   fallback_model=fallback)
             self.q.put(("done", res))
         threading.Thread(target=work, daemon=True).start()
 

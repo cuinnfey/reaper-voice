@@ -48,24 +48,41 @@ To use the ReaPack route for the Lua scripts only, see the ReaPack section. The 
 
 ## Install for non-developers (Mac app)
 
-For Apple Silicon Macs (M1 or newer), macOS 13 or newer. No Python, no Terminal, no Ollama.
+For Apple Silicon Macs (M1 or newer), macOS 13 or newer. No Python, no Terminal, and you do not need to install Ollama:
+the app carries its own copy and starts it only while voice control is on. If you already run Ollama and it has
+`qwen2.5:3b-instruct`, the app uses yours instead and downloads nothing.
 
 1. Download `REAPER-Voice-<version>-arm64.dmg` from the [releases page](https://github.com/cuinnfey/reaper-voice/releases).
-2. Open the .dmg and drag **REAPER Voice** onto **Applications**.
-3. Open **REAPER Voice** from Applications. macOS will say it cannot check the app, because it is not signed by Apple. Do this once:
+2. Open the .dmg and drag **REAPER Voice** onto **Applications**. Do not open it from the .dmg or from Downloads:
+   macOS then runs it from a temporary copy, and setup stops and asks you to move it first.
+3. Open **REAPER Voice** from Applications. macOS shows **"REAPER Voice" Not Opened. Apple could not verify "REAPER Voice"
+   is free of malware...** with **Move to Trash** and **Done**, because the app is not signed by Apple. Do this once:
    1. Click **Done** (not "Move to Trash").
    2. Open **System Settings > Privacy & Security**.
    3. Scroll down to the message about "REAPER Voice" and click **Open Anyway**.
    4. Type your Mac password, then click **Open** again.
-4. Quit REAPER first (so it can pick up the new actions). The setup window then copies the REAPER scripts, downloads the speech model and the language model (about 3 GB, it can resume), scans your plugins, and asks for microphone access. Click **Allow**.
+4. Quit REAPER first (so it can pick up the new actions). The setup window then copies the REAPER scripts, downloads the speech model (about 0.5 GB) and the language model (about 1.9 GB, through the app's own Ollama; it resumes if you quit), scans your plugins, and asks for microphone access. Click **Allow**.
 5. When it says **Done**, do these 3 things in REAPER:
    1. Right-click a toolbar > **Customize toolbar...** > **Add...** and pick the action **Custom: reaper_voice_toggle.lua**.
    2. Actions > Show action list: give **Custom: reaper_voice_talk.lua** a key. That is your talk key.
    3. Click the new toolbar button. The first time, macOS asks for the microphone. Click **Allow**.
 
 Later, open the app again to see the status, re-run setup, open the logs, or uninstall.
+A box in the window, **Also download the fallback model**, adds a 2 GB in-process model. It is only used if the
+app's Ollama cannot start; it is about 4 times slower.
 
-The app is built by `./build_app.sh` (needs `uv` and the Xcode command line tools). It is ad-hoc signed only, not notarized. A Developer ID signature and notarization can be added later and would remove the "Open Anyway" step.
+If macOS ever says **"REAPER Voice" is damaged and can't be opened**, the download is broken: delete the app and
+drag a fresh copy from the .dmg. (Builds before this fix could break their own signature by writing files into the app.)
+
+Where the app keeps things: models in `~/.reaper_voice/models` (Ollama's in `~/.reaper_voice/models/ollama`),
+logs in `~/.reaper_voice/logs` (the app's Ollama writes `ollama.log`). It never writes inside the app. Its Ollama
+listens only on `127.0.0.1:11435`, so it does not clash with an Ollama you run yourself on 11434. Third-party
+licenses: `REAPER Voice.app/Contents/Resources/ThirdPartyNotices` and `THIRD_PARTY_NOTICES.md`.
+
+The app is built by `./build_app.sh` (needs `uv` and the Xcode command line tools). It downloads the pinned official
+Ollama release and checks its checksum. It is ad-hoc signed only, not notarized. The build stops unless
+`codesign --verify --deep --strict` passes on the app and on the app inside the .dmg. Test a copy of the built app
+(`ditto`), never `dist/` itself. A Developer ID signature and notarization can be added later and would remove the "Open Anyway" step.
 
 ## First use
 
