@@ -46,6 +46,27 @@ Options: `--no-pip --no-ollama --no-scan --no-selftest`. Env: `REAPER_RESOURCE_P
 
 To use the ReaPack route for the Lua scripts only, see the ReaPack section. The Python side always needs `install.sh`.
 
+## Install for non-developers (Mac app)
+
+For Apple Silicon Macs (M1 or newer), macOS 13 or newer. No Python, no Terminal, no Ollama.
+
+1. Download `REAPER-Voice-<version>-arm64.dmg` from the [releases page](https://github.com/cuinnfey/reaper-voice/releases).
+2. Open the .dmg and drag **REAPER Voice** onto **Applications**.
+3. Open **REAPER Voice** from Applications. macOS will say it cannot check the app, because it is not signed by Apple. Do this once:
+   1. Click **Done** (not "Move to Trash").
+   2. Open **System Settings > Privacy & Security**.
+   3. Scroll down to the message about "REAPER Voice" and click **Open Anyway**.
+   4. Type your Mac password, then click **Open** again.
+4. Quit REAPER first (so it can pick up the new actions). The setup window then copies the REAPER scripts, downloads the speech model and the language model (about 3 GB, it can resume), scans your plugins, and asks for microphone access. Click **Allow**.
+5. When it says **Done**, do these 3 things in REAPER:
+   1. Right-click a toolbar > **Customize toolbar...** > **Add...** and pick the action **Custom: reaper_voice_toggle.lua**.
+   2. Actions > Show action list: give **Custom: reaper_voice_talk.lua** a key. That is your talk key.
+   3. Click the new toolbar button. The first time, macOS asks for the microphone. Click **Allow**.
+
+Later, open the app again to see the status, re-run setup, open the logs, or uninstall.
+
+The app is built by `./build_app.sh` (needs `uv` and the Xcode command line tools). It is ad-hoc signed only, not notarized. A Developer ID signature and notarization can be added later and would remove the "Open Anyway" step.
+
 ## First use
 
 Three things are left for you to do by hand:

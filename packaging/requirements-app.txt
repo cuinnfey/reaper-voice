@@ -1,0 +1,19 @@
+# Dependencies of the Mac app (installed into the bundled Python 3.13). No torch: VAD runs on onnxruntime,
+# mlx-whisper is installed separately with --no-deps because its metadata asks for torch (only its converter uses it).
+strands-agents
+ollama
+rapidfuzz
+pydantic>=2
+pyyaml
+numpy
+scipy
+soundfile
+sounddevice
+pynput
+mido
+python-rtmidi
+onnxruntime
+mlx
+mlx-lm
+huggingface_hub
+tqdm

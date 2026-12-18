@@ -309,7 +309,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hud", action="store_true", help="write status and replies to <spool>/hud.json for the REAPER HUD window")
     ap.add_argument("--ptt-test", action="store_true", help="print every key pynput sees, then quit with Ctrl-C")
     ap.add_argument("--wav", default=None, help="run one 16 kHz mono wav file through vad+stt+route")
+    ap.add_argument("--selftest", action="store_true", help="check that this install can run (libraries, VAD, fast path, mic list)")
+    ap.add_argument("--llm", action="store_true", help="with --selftest: also load the MLX language model (one at a time)")
+    ap.add_argument("--stt", action="store_true", help="with --selftest: also load Whisper")
     a = ap.parse_args(argv)
+    if a.selftest:
+        from .selftest import run
+        return run(llm=a.llm, stt=a.stt)
     cfg = load_settings(a.config)
     if a.ptt_test:
         return ptt_test(cfg)

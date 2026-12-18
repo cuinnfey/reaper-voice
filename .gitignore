@@ -46,3 +46,7 @@ FIX_*.md
 PLAN.md
 REAL_SESSION_RESULTS.md
 AGENT_FIXTURES.md
+
+# Mac app build output
+build/
+dist/
