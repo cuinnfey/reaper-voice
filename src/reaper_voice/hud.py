@@ -21,9 +21,11 @@ class Hud:
     def __init__(self, spool: str | Path | None, echo=None):
         self.dir = Path(spool) if spool else None
         self.echo = echo                       # e.g. print, for a terminal
+        self.status = ""                       # last status written
         self.focus = ""                        # "kick in, kick out": what "it" and "them" mean now; shown by the HUD window
 
     def write(self, status: str, reply: str = "", heard: str = "") -> None:
+        self.status = status
         if self.echo:
             self.echo(f"[{status}] {('heard: ' + repr(heard) + ' | ') if heard else ''}{reply}")
         if not self.dir:
@@ -104,3 +106,39 @@ def silent(audio, threshold: float = 1e-6) -> bool:
     """A clip of pure digital silence means macOS gave us a muted microphone (permission denied), not a quiet room."""
     import numpy as np
     return len(audio) > 1600 and float(np.max(np.abs(audio))) < threshold
+
+
+def probe_inputs(skip: str = "", seconds: float = 0.4) -> dict:
+    """Peak (0..1) of every other input device, 1 channel for `seconds` each. Only called after a silent clip."""
+    import sounddevice as sd
+    from .audio_input.capture import is_phone
+    out = {}
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] < 1 or d["name"] == skip or is_phone(d["name"]):   # a phone mic would light the phone's indicator
+            continue
+        buf = []
+        try:
+            with sd.InputStream(device=i, channels=1, dtype="float32", callback=lambda x, *_: buf.append(float(abs(x).max()))):
+                time.sleep(seconds)
+            out[d["name"]] = max(buf, default=0.0)
+        except Exception:  # noqa: BLE001 - a device that cannot open says nothing about permission
+            continue
+    return out
+
+
+def silence_help(info: dict, probe=probe_inputs) -> str:
+    """Why a clip was digital silence. The macOS microphone permission belongs to the app (REAPER), not to a device, so it is
+    named only when every input device reads exact zeros. When another device has sound, the fault is this device."""
+    dev = info.get("device", "this device")
+    try:
+        others = probe(skip=dev)
+    except Exception:  # noqa: BLE001
+        others = {}
+    live = [n for n, pk in others.items() if pk > 1e-6]
+    if live or not others:
+        if not live:
+            return MIC_HELP
+        return (f"{dev} sends exact zeros (digital silence). Other inputs work ({', '.join(live)}), so this is not the macOS "
+                "microphone permission. On an Apollo: the TALKBACK channels have sound only while TALK is on; for a normal mic "
+                "pick a mic channel in the Channels list, and check that REAPER and UA Console have the device open.")
+    return MIC_HELP

@@ -139,7 +139,7 @@ def process_clip(audio, info: dict, box: Toolbox, cfg, hud, agent=None, handle_f
     (no VAD); tells the user about a muted mic (digital silence) with the numbers."""
     import logging
     from .audio_input.capture import clip_summary
-    from .hud import MIC_HELP, silent
+    from .hud import MIC_HELP, silence_help, silent
     handle_fn = handle_fn or handle_audio
     log = logging.getLogger("reaper_voice.audio")
     summary = clip_summary(info) if info else f"heard {len(audio) / cfg.sample_rate:.1f} s"
@@ -149,12 +149,12 @@ def process_clip(audio, info: dict, box: Toolbox, cfg, hud, agent=None, handle_f
         hud.write("ready", f"Too short ({summary}). Press the talk key once to start, again to stop.")
         return
     if silent(audio):
-        hud.write("error", f"{summary}. {MIC_HELP}")
+        hud.write("error", f"{summary}. {silence_help(info)}")
         return
     hud.write("thinking", "Working...")
     reply, r = handle_fn(audio, box, cfg, agent)
     if r.get("path") == "silence":
-        reply = f"{reply} ({summary})" + (" Peak is very low: " + MIC_HELP if info.get("peak_db", 0) < -70 else "")
+        reply = f"{reply} ({summary})" + (" Peak is very low: check the input channel and its gain." if info.get("peak_db", 0) < -70 else "")
     hud.focus = _focus_text(box)
     hud.write("ready", reply, heard=r.get("text", ""))
     print("  ", {k: v for k, v in r.items() if k.endswith("_ms")}, flush=True)
@@ -343,6 +343,7 @@ def main(argv: list[str] | None = None) -> int:
                          "talkback = the Apollo TALK button (sound on its TALKBACK input channel)")
     ap.add_argument("--list-inputs", action="store_true",
                     help="list input devices with channel count, rate and a live 5 s peak meter per channel, then quit")
+    ap.add_argument("--include-phone", action="store_true", help="with --list-inputs: also open iPhone / iPad (Continuity) microphones")
     ap.add_argument("--hud", action="store_true", help="write status and replies to <spool>/hud.json for the REAPER HUD window")
     ap.add_argument("--ptt-test", action="store_true", help="print every key pynput sees, then quit with Ctrl-C")
     ap.add_argument("--wav", default=None, help="run one 16 kHz mono wav file through vad+stt+route")
@@ -352,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.list_inputs:
         from .audio_input.inputs import list_inputs
-        return list_inputs()
+        return list_inputs(include_phone=a.include_phone)
     if a.selftest:
         from .selftest import run
         return run(llm=a.llm, stt=a.stt)

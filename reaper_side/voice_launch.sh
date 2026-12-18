@@ -5,6 +5,7 @@
 cd "$(dirname "$0")/.." || exit 1
 HOME_DIR="${REAPER_VOICE_HOME:-$HOME/.reaper_voice}"
 mkdir -p "$HOME_DIR/logs"
+export PYTHONUNBUFFERED=1         # voice.log gets lines as they happen, not at exit
 export PYTHONDONTWRITEBYTECODE=1   # inside the signed Mac app a new .pyc would break the seal
 SPOOL="${REAPER_VOICE_SPOOL_DIR:-${REAPER_RESOURCE_PATH:-$HOME/Library/Application Support/REAPER}/Scripts/reaper_voice_spool}"
 nohup .venv/bin/python -m reaper_voice.main --voice --ptt spool --hud >> "$HOME_DIR/logs/voice.log" 2>&1 < /dev/null

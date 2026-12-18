@@ -44,3 +44,12 @@ def setup_logging(log_dir: str = "logs", level: str = "INFO") -> None:
     h.setFormatter(logging.Formatter("%(message)s"))
     log.addHandler(h)
     log.setLevel(level)
+    log.propagate = False                                # timing lines go to timing.jsonl only
+    # everything else (input open, clips, gate state) goes to stderr = voice.log; before this nothing was written for INFO
+    root = logging.getLogger("reaper_voice")
+    if not any(getattr(x, "_rv_stderr", False) for x in root.handlers):
+        sh = logging.StreamHandler()
+        sh._rv_stderr = True
+        sh.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
+        root.addHandler(sh)
+    root.setLevel(level)

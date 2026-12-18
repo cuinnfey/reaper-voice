@@ -154,7 +154,7 @@ def test_no_speech_hud_shows_numbers_and_mic_hint(tmp_path):
     d = last(tmp_path)
     assert d["status"] == "ready"
     assert "heard 1.1 s, peak -90 dB" in d["reply"] and "on MacBook Pro Microphone" in d["reply"]
-    assert "Privacy & Security > Microphone" in d["reply"]
+    assert "check the input channel" in d["reply"]
 
 
 def test_no_speech_with_a_healthy_peak_has_no_permission_hint(tmp_path):

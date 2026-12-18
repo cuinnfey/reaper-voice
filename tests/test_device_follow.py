@@ -211,7 +211,7 @@ def test_list_open_meters_every_channel_and_publishes_levels(tmp_path):
     r.ctl.publish()
     kv, chans = r.levels()
     assert kv["device"] == "Universal Audio Thunderbolt" and kv["channel"] == "2" and kv["meter"] == "1"
-    assert len(chans) == 28 and chans[0][2] == "MIC/LINE 1" and chans[26][2] == "TALKBACK 1"
+    assert len(chans) == 28 and chans[0][2] == "MIC/LINE 1" and chans[26][2] == "TALKBACK 1 (only while TALK is on)"
     assert float(chans[4][3]) == pytest.approx(-6.0, abs=0.2) and float(chans[0][3]) <= -100
     r.choose(channel=2, pair=0, talk=0, meter=0)                                       # list closed: back to the wanted channel only
     assert r.rec.meter is False and len(r.saved) == saved_before                        # opening the list is not saved

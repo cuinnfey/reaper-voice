@@ -28,6 +28,8 @@ class TalkbackGate:
         self.attack_s, self.release_s, self.open_db, self.margin_db = attack_s, release_s, open_db, margin_db
         self.is_on = False
         self.floor_db = FLOOR_DB
+        self.level_db = FLOOR_DB                                  # last block, for the log and the HUD file
+        self.fed = 0
         self._seeded = False
         self._above_s = 0.0
         self._below_s = 0.0
@@ -41,6 +43,7 @@ class TalkbackGate:
             return
         dt = len(block) / sr
         level = to_db(float(np.sqrt(np.mean(np.square(block, dtype=np.float64)))))
+        self.level_db, self.fed = level, self.fed + 1
         if not self._seeded:                                     # first block: take it as the room
             self._seeded, self.floor_db = True, level
         threshold = max(self.open_db, self.floor_db + self.margin_db)

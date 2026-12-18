@@ -10,7 +10,7 @@ import time
 
 import numpy as np
 
-from .capture import to_db
+from .capture import is_phone, to_db
 
 
 def _fourcc(s: str) -> int:
@@ -84,7 +84,8 @@ def meter(device: int, channels: int, rate: int, seconds: float, stream_factory=
     return [to_db(float(p)) for p in peaks]
 
 
-def list_inputs(seconds: float = 5.0, devices=None, names_fn=channel_names, meter_fn=meter, out=print) -> int:
+def list_inputs(seconds: float = 5.0, devices=None, names_fn=channel_names, meter_fn=meter, out=print,
+                include_phone: bool = False) -> int:
     """Print every input device with its channel count and rate, then a peak meter per channel for `seconds`."""
     if devices is None:
         import sounddevice as sd
@@ -93,6 +94,10 @@ def list_inputs(seconds: float = 5.0, devices=None, names_fn=channel_names, mete
     else:
         default_in = None
     ins = [(i, d) for i, d in enumerate(devices) if d["max_input_channels"] > 0]
+    skipped = [d["name"] for _, d in ins if is_phone(d["name"])] if not include_phone else []
+    ins = [(i, d) for i, d in ins if d["name"] not in skipped]          # opening a phone mic turns the phone's mic indicator on
+    if skipped:
+        out(f"Skipped (opening it wakes the phone's microphone): {', '.join(skipped)}. Use --include-phone to meter it.")
     if not ins:
         out("No input devices found.")
         return 1

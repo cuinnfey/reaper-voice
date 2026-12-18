@@ -7,6 +7,7 @@ import collections
 import math
 import sys
 import threading
+import time
 
 import numpy as np
 
@@ -38,6 +39,21 @@ def resolve_device(spec, devices=None):
                 return i, d["name"]
     names = ", ".join(f"{d['name']!r}" for _, d in inputs) or "none"
     raise MicError(f"no input device matches {spec!r}. Input devices: {names}")
+
+
+def is_phone(name: str | None) -> bool:
+    """A Continuity phone / tablet microphone. Opening it makes the phone show "microphone on", so it is never opened unless
+    the user names it (input_device or --include-phone)."""
+    n = (name or "").lower()
+    return "iphone" in n or "ipad" in n or "continuity" in n
+
+
+def default_input(devices, default_index=None) -> int | None:
+    """The macOS default input, unless that is a phone: then the first built-in / other input that is not one."""
+    ok = lambda i: 0 <= i < len(devices) and devices[i]["max_input_channels"] > 0 and not is_phone(devices[i]["name"])  # noqa: E731
+    if default_index is not None and ok(default_index):
+        return default_index
+    return next((i for i in range(len(devices)) if ok(i)), None)
 
 
 def to_db(x: float) -> float:
@@ -85,6 +101,9 @@ class Recorder:
         self.device_name = "default input"
         self._cols = None
         self.info: dict = {}
+        self.blocks = 0                                  # blocks the driver delivered since the stream opened
+        self.nonzero_blocks = 0                          # of those, blocks with any sample that is not exactly 0.0
+        self.opened_at = 0.0
 
     def _callback(self, indata, frames, time_info, status):
         if self.meter:
@@ -92,6 +111,9 @@ class Recorder:
             self._pk = pk if self._pk is None or len(self._pk) != len(pk) else np.maximum(self._pk, pk)
         x = (indata[:, self._cols] if self._cols is not None else indata[:, :1])
         x = (x[:, 0] if x.shape[1] == 1 else x.mean(axis=1)).astype(np.float32, copy=True)
+        self.blocks += 1
+        if x.any():
+            self.nonzero_blocks += 1
         if self.tap is not None:
             self.tap(x)
         with self._lock:
@@ -120,6 +142,8 @@ class Recorder:
             if factory is None:
                 import sounddevice as sd
                 factory = sd.InputStream
+                if index is None:                                 # never the phone, even when macOS made it the default
+                    index = default_input(sd.query_devices(), sd.default.device[0])
                 dev = sd.query_devices(index, "input")
                 self.native_sr = int(dev["default_samplerate"])   # the device's own rate: never ask it to change (REAPER may hold it)
                 name = name or dev["name"]
@@ -145,6 +169,8 @@ class Recorder:
             self._pre.clear()
             self._pre_n = 0
             self._pk = None
+            self.blocks = self.nonzero_blocks = 0
+            self.opened_at = time.monotonic()
             self._stream = factory(samplerate=self.native_sr, channels=open_ch, dtype="float32", device=index,
                                    callback=self._callback, **kw)
             self._stream.start()
@@ -175,7 +201,8 @@ class Recorder:
         peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
         rms = float(np.sqrt(np.mean(audio ** 2))) if len(audio) else 0.0
         self.info = {"device": self.device_name, "native_sr": self.native_sr, "sr": self.sr,
-                     "duration_s": round(len(audio) / self.sr, 2), "peak_db": to_db(peak), "rms_db": to_db(rms)}
+                     "duration_s": round(len(audio) / self.sr, 2), "peak_db": to_db(peak), "rms_db": to_db(rms),
+                     "digital_zero": bool(len(raw)) and not raw.any()}      # exact 0.0 samples: the driver sent nothing
         return audio
 
     def close(self) -> None:

@@ -15,7 +15,7 @@ import sys
 import threading
 from pathlib import Path
 
-from .capture import MicError, resolve_device
+from .capture import MicError, is_phone, resolve_device
 
 log = logging.getLogger("reaper_voice.audio")
 
@@ -75,8 +75,9 @@ def match_device(name: str | None, devices) -> tuple[int, str] | None:
     """Map REAPER's device name to a CoreAudio input device: exact, then case-insensitive, then one contains the other."""
     if not name:
         return None
-    ins = [(i, d["name"]) for i, d in enumerate(devices) if d["max_input_channels"] > 0]
     want = name.strip().lower()
+    ins = [(i, d["name"]) for i, d in enumerate(devices)
+           if d["max_input_channels"] > 0 and (not is_phone(d["name"]) or is_phone(want))]   # never fall back to a phone mic
     for test in (lambda n: n == name, lambda n: n.lower() == want,
                  lambda n: want in n.lower() or n.lower() in want):
         for i, n in ins:
