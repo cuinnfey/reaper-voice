@@ -34,7 +34,7 @@ def amp(db):
 
 
 def test_version_and_blocks(b):
-    assert b.M.VERSION == "0.6.0-batch2d"
+    assert b.M.VERSION == "0.7.0-device"
     b.tracks("Kick")
     b.ok("shift_volume", {"tracks": [{"guid": g(b, "Kick"), "db": -3}]})
     u = [x[0] for x in b.undo()]

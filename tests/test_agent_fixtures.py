@@ -16,7 +16,6 @@ from test_fixtures import FIXTURES, match
 pytestmark = pytest.mark.llm
 CFG = load_settings()
 CFG.state_dir = __import__("tempfile").mkdtemp()      # saved render presets, favourites: never the real home folder
-OK, WHY = llm_status(CFG)
 LAT: list = []
 AGENT = [f for f in FIXTURES if f["route"] == "agent"]
 
@@ -42,8 +41,10 @@ def run_one(fx) -> tuple[bool, str]:
     return True, ""
 
 
-@pytest.mark.skipif(not OK, reason=f"LLM fixtures skipped: {WHY}")
 def test_agent_pass_rate():
+    ok, why = llm_status(CFG)       # here, not at import: llm_backend "auto" may start Ollama, and only a run that wants it should
+    if not ok:
+        pytest.skip(f"LLM fixtures skipped: {why}")
     fails = []
     for fx in AGENT:
         ok, why = run_one(fx)

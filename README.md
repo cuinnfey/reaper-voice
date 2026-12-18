@@ -20,7 +20,7 @@ mic -> Whisper (speech to text) -> fast rules, or a small local LLM (Ollama) -> 
 - A Mac with Apple Silicon (M1 or newer). Intel Macs are not supported: the speech model uses MLX.
 - REAPER 7.
 - About 3 GB free disk for the models (speech model plus the Ollama model) and about 1.5 GB for the Python packages.
-- [Ollama](https://ollama.com/download).
+- [Ollama](https://ollama.com/download), installed. You do not have to start it: with `llm_backend = "auto"` (the default) voice control uses a running Ollama on 11434 if it has the model, else starts your installed Ollama itself on port 11435 with your own `~/.ollama/models` (no second copy of the model) and stops it when voice control ends. If neither works it uses the slower built-in MLX model.
 - Python 3.13. `install.sh` installs it with Homebrew if you have Homebrew. Otherwise get it at [python.org](https://www.python.org/downloads/macos/). Python 3.14 and newer do not work yet (no `onnxruntime` wheels).
 
 ## Install
@@ -50,7 +50,7 @@ To use the ReaPack route for the Lua scripts only, see the ReaPack section. The 
 
 For Apple Silicon Macs (M1 or newer), macOS 13 or newer. No Python, no Terminal, and you do not need to install Ollama:
 the app carries its own copy and starts it only while voice control is on. If you already run Ollama and it has
-`qwen2.5:3b-instruct`, the app uses yours instead and downloads nothing.
+`qwen2.5:3b-instruct`, the app uses yours instead and downloads nothing. If `~/.ollama/models` already holds the model (from `ollama pull`), the app's own Ollama reads that folder, so setup downloads nothing and no second copy is made.
 
 1. Download `REAPER-Voice-<version>-arm64.dmg` from the [releases page](https://github.com/cuinnfey/reaper-voice/releases).
 2. Open the .dmg and drag **REAPER Voice** onto **Applications**. Do not open it from the .dmg or from Downloads:
@@ -96,11 +96,16 @@ If you prefer to run it from Terminal: `.venv/bin/python -m reaper_voice.main --
 
 ## Using a UA Apollo
 
-Pick the channel your mic is on. Run `.venv/bin/python -m reaper_voice.main --list-inputs`. It lists every input device with its channel count and sample rate, then shows a live peak meter for each channel for 5 seconds per device (talk while it runs). The Apollo's channels carry their Console names (`MIC/LINE/HIZ 1`, `ADAT 1`, `TALKBACK 1`, ...). Then set, in `~/.reaper_voice/config.toml`:
+**The microphone follows REAPER.** Voice control opens the same audio device as REAPER (Preferences > Audio > Device). It asks the bridge (`reaper.GetAudioDeviceInfo`), and if REAPER has the device closed or the bridge is down it reads `coreaudioindevnew` from `reaper.ini` (read only). It matches REAPER's name to the Core Audio input, and when you change the device in REAPER it opens the new one within about 2 seconds. Nothing to set. `input_device` in `config.toml` is only an override: `""` or `"reaper"` follows REAPER (the default), `"default"` is the macOS default input, anything else is a part of a device name (for example `"MacBook"`) that is used whatever REAPER does.
+
+**The channel picker.** Open the HUD window (action `reaper_voice_hud.lua`). The bar at the bottom shows the device, its rate and the channel. Click **Channels** to open the list: every input channel with its Console name (`1 MIC/LINE/HIZ 1`, `27 TALKBACK 1`) and a live level. Click a row to use that channel. The choice is saved in `~/.reaper_voice/config.toml` (`input_channel`). **Mono / Pair** switches between one channel and the channel plus the next one (mixed to mono, `input_channels`). **TALK button** turns on the Apollo TALK button as push-to-talk (see below) for a loop that REAPER's toolbar started; it is saved as `talk_button`. While the list is open the loop opens all channels of the device to meter them (a few % CPU); closing the list goes back to the one channel. `Cmd+/` still works with the window in front.
+
+You can still set things by hand. Find the channel with `.venv/bin/python -m reaper_voice.main --list-inputs` (every input device, then a 5 s peak meter per channel) and edit `~/.reaper_voice/config.toml`:
 
 ```toml
-input_device = "Universal Audio"   # part of the device name
 input_channel = 1                  # 1-based. Use input_channels = 2 for a pair (mixed to mono)
+talk_button = false                # true = the Apollo TALK button is push-to-talk
+# input_device = "Universal Audio" # only to override REAPER's device
 ```
 
 It opens the device at the rate the Apollo already runs (44.1, 48, 88.2, 96 or 192 kHz) and never changes it. It reads the audio and resamples to 16 kHz. Core Audio lets several apps read an input at once, so REAPER can have the Apollo open at the same time. Errors name the device and the channel.
@@ -115,7 +120,7 @@ It opens the device at the rate the Apollo already runs (44.1, 48, 88.2, 96 or 1
 2. Apollo x4 (desktop): press the hardware MONITOR button so it is in monitor mode, then press TALK. On a rack x8p: set the FCN button to TALKBACK in Console Settings > Hardware, then press FCN. With both units, the desktop unit is the talkback unit.
 3. Press TALK and speak. A quick press latches it on, holding it for more than 0.5 s makes it momentary. The clip ends 0.6 s after you stop (or let go).
 
-Optional lines (`config.toml` defaults shown): `talkback_channel = 0` (0 finds the channel named TALKBACK), `talkback_attack_ms = 150`, `talkback_release_ms = 600`, `talkback_open_db = -50.0`. Console's DIM turns on by itself while TALK is on. This mode uses the talkback mic as the voice input, so it replaces the normal mic channel and cannot be combined with the REAPER toolbar toggle (`--ptt spool`). A footswitch or MIDI pad still works with `ptt_midi_*`.
+Optional lines (`config.toml` defaults shown): `talkback_channel = 0` (0 finds the channel named TALKBACK), `talkback_attack_ms = 150`, `talkback_release_ms = 600`, `talkback_open_db = -50.0`. Console's DIM turns on by itself while TALK is on. This mode uses the talkback mic as the voice input, so it replaces the normal mic channel. From the toolbar, switch it on with the **TALK button** switch in the HUD window; the REAPER talk shortcut keeps working as well. A footswitch or MIDI pad still works with `ptt_midi_*`.
 
 Checked on a real Apollo: the device and its 64 channel names are read, `--list-inputs` meters them, and one channel opens alone while REAPER is running. Not checked: pressing TALK (not done on the owner's hardware), 44.1/88.2/96/192 kHz on the device (the unit was at 48 kHz; those rates are tested as resampling only), and a full talkback run into REAPER.
 

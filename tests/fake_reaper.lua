@@ -500,6 +500,9 @@ function F.new(opts)
   function R.GetInputChannelName(i) return "Input " .. (i + 1) end
   function R.GetAudioDeviceInfo(attr)
     if opts.no_device then return false, "" end
+    if attr == "SRATE" then return true, tostring(opts.srate or 48000) end
+    if attr == "BSIZE" then return true, "512" end
+    if attr == "IDENT_OUT" then return true, opts.out_device or opts.device or "Fake Interface" end
     return true, opts.device or "Fake Interface"
   end
   function R.GetActiveTake(item) return item.take end

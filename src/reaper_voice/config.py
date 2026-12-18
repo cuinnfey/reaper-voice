@@ -1,6 +1,7 @@
 """Settings from config.toml, overridden by env REAPER_VOICE_<KEY> and REAPER_DRY_RUN."""
 from __future__ import annotations
 
+import json
 import os
 import tomllib
 from dataclasses import dataclass, field, fields
@@ -42,7 +43,7 @@ class Settings:
     dry_run: bool = False
     log_dir: str = ""                    # "" = <user dir>/logs
     log_level: str = "INFO"
-    llm_backend: str = "ollama"          # "ollama" (developers) or "mlx" (the Mac app: in-process, no server)
+    llm_backend: str = "auto"            # "auto" (running Ollama, else start the installed one, else MLX), "ollama" or "mlx"
     llm_model: str = "qwen2.5:3b-instruct"
     mlx_model: str = "mlx-community/Qwen2.5-3B-Instruct-4bit"   # Hub repo id or a folder; used when llm_backend = "mlx"
     ollama_host: str = "http://localhost:11434"
@@ -51,7 +52,8 @@ class Settings:
     whisper_language: str = "en"
     sample_rate: int = 16000
     max_record_s: float = 15
-    input_device: str = ""               # "" = system default, or part of a device name, e.g. "MacBook Pro Microphone"
+    input_device: str = ""               # "" or "reaper" = follow REAPER's audio device; "default" = macOS default input; or part of a device name
+    talk_button: bool = False            # the Apollo TALK button is push-to-talk (talkback channel); set from the HUD window
     input_channel: int = 0               # 1-based first channel on a multi-channel interface (Apollo); 0 = channel 1
     input_channels: int = 1              # 2 = a stereo pair starting at input_channel, mixed to mono
     talkback_channel: int = 0            # --ptt talkback: 1-based channel with the talkback mic; 0 = find 'TALKBACK' by name
@@ -93,6 +95,28 @@ class Settings:
     def __post_init__(self):
         if not self.log_dir:
             self.log_dir = str(user_dir() / "logs")
+
+
+def save_user_values(values: dict, path: str | Path | None = None) -> None:
+    """Set top-level keys in <user dir>/config.toml (created if missing): replace the line of an existing key, else append.
+    Only str, int, float and bool. Comments and other lines stay as they are."""
+    import re
+    path = Path(path) if path else user_dir() / "config.toml"
+    lines = path.read_text().splitlines() if path.exists() else []
+    for key, val in values.items():
+        text = ("true" if val else "false") if isinstance(val, bool) else json.dumps(val) if isinstance(val, str) else repr(val)
+        new = f"{key} = {text}"
+        top = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))   # keys before the first table
+        for i, line in enumerate(lines[:top]):
+            if re.match(rf"\s*{re.escape(key)}\s*=", line):
+                lines[i] = new
+                break
+        else:
+            lines.insert(top, new)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n")
+    os.replace(tmp, path)
 
 
 def _coerce(raw: str, current):

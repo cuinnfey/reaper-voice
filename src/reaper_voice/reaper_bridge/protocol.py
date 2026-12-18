@@ -20,6 +20,7 @@ OPS: dict[str, tuple[tuple[str, ...], bool]] = {
     "get_tempo": ((), True),
     "list_markers": ((), True),
     "input_info": ((), True),
+    "audio_device": ((), True),
     "track_volume_mode": (("guids",), True),
     "preset_info": (("guid", "fx_index"), True),
     "preset_scan": (("guid", "fx_index"), True),
@@ -85,7 +86,7 @@ OPS: dict[str, tuple[tuple[str, ...], bool]] = {
 }
 
 # The bridge core version this app was written for. A different version is reported, not guessed at.
-EXPECTED_BRIDGE_VERSION = "0.6.0-batch2d"
+EXPECTED_BRIDGE_VERSION = "0.7.0-device"
 # Oldest core that still answers every op except the newest ones (those answer unknown_op -> bridge_outdated, with the fix).
 MIN_BRIDGE_VERSION = "0.4.0"
 

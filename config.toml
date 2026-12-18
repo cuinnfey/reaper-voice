@@ -6,9 +6,9 @@ log_level = "INFO"
 
 # LLM: 16 GB machine, so a 3-4B 4-bit model by default. Any Ollama tag works.
 # Larger option: "qwen2.5:7b-instruct". Re-check tags with `ollama list` / ollama.com/library.
-# llm_backend: "ollama" (default for developers), "mlx" (in-process MLX, no server) or "auto" (the Mac app: an Ollama already
-# running on this Mac, else the Ollama inside the app, else MLX).
-llm_backend = "ollama"
+# llm_backend: "auto" (default: an Ollama already running on 11434, else start the installed or bundled Ollama as a child on
+# 11435 using your ~/.ollama/models, stopped on exit, else MLX), "ollama" (always ollama_host) or "mlx" (in-process, no server).
+llm_backend = "auto"
 mlx_model = "mlx-community/Qwen2.5-3B-Instruct-4bit"
 llm_model = "qwen2.5:3b-instruct"
 ollama_host = "http://localhost:11434"

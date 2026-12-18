@@ -32,7 +32,8 @@ def cfg(backend="auto"):
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("REAPER_VOICE_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("REAPER_VOICE_OLLAMA_BIN", raising=False)
+    monkeypatch.setenv("REAPER_VOICE_OLLAMA_BIN", "/nonexistent/ollama")    # never find the real one
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path / "no-user-models"))
     rt.stop()
     yield
     rt.stop()

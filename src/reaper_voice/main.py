@@ -176,27 +176,22 @@ def voice_loop(box: Toolbox, cfg, agent=None, ptt_mode: str = "key", hud=None, o
         signal.signal(signal.SIGTERM, lambda *_: stop_flag.update(stop=True))
     hud.write("starting", f"Loading {cfg.whisper_model} ...")
     get_transcriber(cfg.whisper_model).warm()
-    gate = None
+    from .audio_input.talkback import TalkbackGate
+    gate = TalkbackGate(lambda: ptt.down("talkback"), lambda: ptt.up("talkback"), cfg.talkback_attack_ms / 1000,
+                        cfg.talkback_release_ms / 1000, cfg.talkback_open_db)
+    spool = hud.dir or getattr(box.client, "dir", None)
+    watcher = ctl = None
     if recorder:
         rec = recorder
-    elif ptt_mode == "talkback":
-        from .audio_input.talkback import TalkbackGate, find_talkback
-        try:
-            dev_name, ch = find_talkback(cfg.input_device or None, cfg.talkback_channel)
-        except MicError as e:
-            hud.write("error", str(e))
-            hud.drop_pid()
-            return
-        gate = TalkbackGate(lambda: ptt.down("talkback"), lambda: ptt.up("talkback"), cfg.talkback_attack_ms / 1000,
-                            cfg.talkback_release_ms / 1000, cfg.talkback_open_db)
-        rec = Recorder(cfg.sample_rate, cfg.max_record_s, dev_name, channel=ch, tap=gate.tap(lambda: rec.native_sr))
     else:
-        rec = Recorder(cfg.sample_rate, cfg.max_record_s, cfg.input_device or None, channel=cfg.input_channel,
-                       channels=cfg.input_channels)
-    try:
-        rec.open()                                         # warm stream: opened once here, not on every press
-    except MicError as e:
-        hud.write("error", f"{e}. {MIC_HELP}")             # press() tries again
+        from .audio_input.follow import DeviceWatcher
+        from .reaper_bridge.spool import SpoolClient
+        # the REAPER device: asked from the bridge every second (own SpoolClient: its own thread), else reaper.ini
+        watcher = DeviceWatcher(lambda: SpoolClient(spool) if spool else None, spool).start()
+        rec = Recorder(cfg.sample_rate, cfg.max_record_s, None, channel=cfg.input_channel, channels=cfg.input_channels)
+        cfg.talk_button = cfg.talk_button or ptt_mode == "talkback"
+        from .audio_input.control import InputControl
+        ctl = InputControl(cfg, rec, spool, watcher, gate, hud)
     clips: queue.Queue = queue.Queue()
 
     def press():
@@ -207,6 +202,13 @@ def voice_loop(box: Toolbox, cfg, agent=None, ptt_mode: str = "key", hud=None, o
             hud.write("error", f"{e}. {MIC_HELP}")
 
     ptt = PTT(press, lambda: clips.put((rec.stop(), dict(rec.info))))
+    if ctl:
+        ctl.start()                                        # follows REAPER's device, serves the HUD channel picker; opens the warm stream
+    else:
+        try:
+            rec.open()
+        except MicError as e:
+            hud.write("error", f"{e}. {MIC_HELP}")
     if ptt_mode == "key":
         ok, why = keys_trusted()
         if not ok:
@@ -223,8 +225,6 @@ def voice_loop(box: Toolbox, cfg, agent=None, ptt_mode: str = "key", hud=None, o
     if cfg.ptt_midi_note >= 0 or cfg.ptt_midi_cc >= 0:
         ptt.add_midi(cfg.ptt_midi_port or None, cfg.ptt_midi_note if cfg.ptt_midi_note >= 0 else None,
                      cfg.ptt_midi_cc if cfg.ptt_midi_cc >= 0 else None)
-    if gate:
-        gate.start()
     how = {"talkback": "Press TALK on the Apollo and speak. Release or pause to send.",
            "key": f"Hold {cfg.ptt_key} to talk.", "enter": "Press Enter to start talking, Enter again to stop.",
            "spool": "Press your REAPER talk shortcut (reaper_voice_talk.lua) to talk, press it again to send."}[ptt_mode]
@@ -246,8 +246,11 @@ def voice_loop(box: Toolbox, cfg, agent=None, ptt_mode: str = "key", hud=None, o
         pass
     finally:
         ptt.close()
-        if gate:
-            gate.close()
+        gate.close()
+        if ctl:
+            ctl.close()
+        if watcher:
+            watcher.close()
         rec.close()
         if stop_flag["stop"]:
             hud.write("off", "Voice control is off.")

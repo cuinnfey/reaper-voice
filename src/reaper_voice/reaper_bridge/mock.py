@@ -149,6 +149,8 @@ class MockReaperClient:
         if op == "list_markers":
             return self._ok(markers=[{"name": m["name"], "pos": m["pos"], "end": m.get("end"), "region": bool(m.get("region")),
                                       "number": m.get("number", i + 1)} for i, m in enumerate(self.s["markers"])])
+        if op == "audio_device":
+            return self._ok(input=self.s["device"], output=self.s["device"], srate=48000, bsize=512, open=True)
         if op == "input_info":
             if a.get("guids"):
                 ts = [self._t(g) for g in a["guids"]]

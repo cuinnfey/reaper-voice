@@ -81,7 +81,7 @@ def step_llm(say: Say, bar: Bar) -> None:
         say(name, f"{cfg.llm_model} is already on this Mac's Ollama. Nothing to download.")
         bar(1.0)
         return
-    host = ollama_runtime.start()
+    host = ollama_runtime.start(model=cfg.llm_model)
     if host and ollama_runtime.has_model(host, cfg.llm_model):
         say(name, "already downloaded")
         bar(1.0)

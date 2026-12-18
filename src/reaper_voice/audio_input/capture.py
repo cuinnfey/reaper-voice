@@ -63,13 +63,18 @@ def clip_summary(info: dict) -> str:
 
 class Recorder:
     def __init__(self, sample_rate: int = SAMPLE_RATE, max_s: float = 15.0, device=None, stream_factory=None,
-                 devices=None, channel: int = 0, channels: int = 1, tap=None):
+                 devices=None, channel: int = 0, channels: int = 1, tap=None, meter: bool = False):
         """channel: 1-based first input channel (0 = channel 1). channels: 1 = that channel, 2 = a pair, averaged to mono.
-        tap: optional function called with every mono block (native rate) from the audio callback; keep it fast."""
+        tap: optional function called with every mono block (native rate) from the audio callback; keep it fast.
+        meter: open every channel of the device and keep a peak per channel (take_peaks); for the HUD channel picker.
+        Off by default: only the wanted channels are opened."""
         self.sr, self.max_s, self.spec = sample_rate, max_s, device
         self.channel, self.n_channels, self.tap = max(int(channel or 1), 1), max(int(channels or 1), 1), tap
         self._factory, self._devices = stream_factory, devices
         self._lock = threading.Lock()
+        self._open_lock = threading.RLock()              # open / close / reconfigure: the HUD thread and a key press can meet
+        self.meter = meter
+        self._pk = None
         self._stream = None
         self._recording = False
         self._chunks: list[np.ndarray] = []
@@ -82,6 +87,9 @@ class Recorder:
         self.info: dict = {}
 
     def _callback(self, indata, frames, time_info, status):
+        if self.meter:
+            pk = np.abs(indata).max(axis=0)
+            self._pk = pk if self._pk is None or len(self._pk) != len(pk) else np.maximum(self._pk, pk)
         x = (indata[:, self._cols] if self._cols is not None else indata[:, :1])
         x = (x[:, 0] if x.shape[1] == 1 else x.mean(axis=1)).astype(np.float32, copy=True)
         if self.tap is not None:
@@ -99,6 +107,10 @@ class Recorder:
 
     def open(self) -> None:
         """Open the warm stream. Safe to call twice."""
+        with self._open_lock:
+            self._open()
+
+    def _open(self) -> None:
         if self._stream is not None:
             return
         try:
@@ -118,7 +130,11 @@ class Recorder:
                 raise MicError(f"{self.device_name!r} has {max_ch} input channel(s), but input_channel = {first}"
                                + (f" and input_channels = {n}" if n > 1 else "") + ". Run: reaper-voice --list-inputs")
             kw = {}
-            if max_ch is None:
+            all_ch = max_ch or (self._devices[index]["max_input_channels"] if self.meter and index is not None and self._devices else None)
+            if self.meter and all_ch:
+                # every channel, so each can be metered; the wanted ones are picked from the block
+                open_ch, self._cols = all_ch, slice(first - 1, first - 1 + n)
+            elif max_ch is None:
                 open_ch, self._cols = first - 1 + n, slice(first - 1, first - 1 + n)
             elif sys.platform == "darwin":
                 # open only the wanted channels of a many-channel device (CoreAudio channel map)
@@ -128,6 +144,7 @@ class Recorder:
                 open_ch, self._cols = first - 1 + n, slice(first - 1, first - 1 + n)
             self._pre.clear()
             self._pre_n = 0
+            self._pk = None
             self._stream = factory(samplerate=self.native_sr, channels=open_ch, dtype="float32", device=index,
                                    callback=self._callback, **kw)
             self._stream.start()
@@ -162,10 +179,29 @@ class Recorder:
         return audio
 
     def close(self) -> None:
-        s, self._stream = self._stream, None
-        if s is not None:
-            try:
-                s.stop()
-                s.close()
-            except Exception:
-                pass
+        with self._open_lock:
+            s, self._stream = self._stream, None
+            if s is not None:
+                try:
+                    s.stop()
+                    s.close()
+                except Exception:
+                    pass
+
+    @property
+    def recording(self) -> bool:
+        return self._recording
+
+    def reconfigure(self, **kw) -> None:
+        """Close the stream, change device / channel / channels / tap / meter, open again. Never while recording."""
+        with self._open_lock:
+            self.close()
+            for k, v in kw.items():
+                setattr(self, {"device": "spec", "channels": "n_channels"}.get(k, k), v)
+            self.channel, self.n_channels = max(int(self.channel or 1), 1), max(int(self.n_channels or 1), 1)
+            self._open()
+
+    def take_peaks(self) -> list[float] | None:
+        """Peak of every channel (dBFS) since the last call; None when not metering or nothing arrived yet."""
+        pk, self._pk = self._pk, None
+        return None if pk is None else [to_db(float(v)) for v in pk]

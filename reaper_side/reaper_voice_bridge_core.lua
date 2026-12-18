@@ -18,7 +18,7 @@
 -- ACTIONS) and an op that needs an unresolved action returns "refused".
 
 local M = {}
-local VERSION = "0.6.0-batch2d"
+local VERSION = "0.7.0-device"
 
 local R = reaper
 
@@ -747,7 +747,7 @@ local READ_OPS = { get_state = true, file_exists = true, default_project_dir = t
                    list_markers = true, track_channels = true, input_info = true,
                    track_volume_mode = true, preset_info = true, preset_scan = true, fx_snapshot = true, render_get = true,
                    list_actions = true, list_items = true, mic_baseline_get = true, undo_info = true,
-                   read_notes = true, fx_io_info = true, trim_info = true, track_peak = true }
+                   read_notes = true, fx_io_info = true, trim_info = true, track_peak = true, audio_device = true }
 
 local function template_path(name)
   return R.GetResourcePath() .. "/ProjectTemplates/" .. sanitize_filename(name) .. ".RPP"
@@ -1779,6 +1779,18 @@ local function audio_in_device()
   local ok, dev = R.GetAudioDeviceInfo("IDENT_IN")
   if ok and dev and dev ~= "" then return dev end
   return nil
+end
+
+-- The audio device REAPER has open (Preferences > Audio > Device): the voice loop opens the same one for the microphone.
+-- GetAudioDeviceInfo attributes MODE, IDENT_IN, IDENT_OUT, BSIZE, SRATE, BPS; false when the device is not open.
+function ops.audio_device(_)
+  local function attr(name)
+    local ok, v = R.GetAudioDeviceInfo(name)
+    if ok and v and v ~= "" then return v end
+    return nil
+  end
+  return { input = attr("IDENT_IN"), output = attr("IDENT_OUT"), srate = tonumber(attr("SRATE")),
+           bsize = tonumber(attr("BSIZE")), open = attr("IDENT_IN") ~= nil or attr("IDENT_OUT") ~= nil }
 end
 
 function ops.input_info(a)
