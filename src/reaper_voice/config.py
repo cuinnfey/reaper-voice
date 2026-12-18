@@ -52,6 +52,12 @@ class Settings:
     sample_rate: int = 16000
     max_record_s: float = 15
     input_device: str = ""               # "" = system default, or part of a device name, e.g. "MacBook Pro Microphone"
+    input_channel: int = 0               # 1-based first channel on a multi-channel interface (Apollo); 0 = channel 1
+    input_channels: int = 1              # 2 = a stereo pair starting at input_channel, mixed to mono
+    talkback_channel: int = 0            # --ptt talkback: 1-based channel with the talkback mic; 0 = find 'TALKBACK' by name
+    talkback_attack_ms: int = 150        # sound must last this long to count as TALK pressed
+    talkback_release_ms: int = 600       # silence must last this long to count as TALK released
+    talkback_open_db: float = -50.0      # lowest level (dBFS) that counts as sound
     min_clip_s: float = 0.3              # shorter clips are a double fire or a tap: not sent to VAD
     vad_pad_ms: int = 150
     ptt_key: str = "right_option"

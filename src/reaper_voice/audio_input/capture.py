@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import collections
 import math
+import sys
 import threading
 
 import numpy as np
@@ -62,8 +63,11 @@ def clip_summary(info: dict) -> str:
 
 class Recorder:
     def __init__(self, sample_rate: int = SAMPLE_RATE, max_s: float = 15.0, device=None, stream_factory=None,
-                 devices=None):
+                 devices=None, channel: int = 0, channels: int = 1, tap=None):
+        """channel: 1-based first input channel (0 = channel 1). channels: 1 = that channel, 2 = a pair, averaged to mono.
+        tap: optional function called with every mono block (native rate) from the audio callback; keep it fast."""
         self.sr, self.max_s, self.spec = sample_rate, max_s, device
+        self.channel, self.n_channels, self.tap = max(int(channel or 1), 1), max(int(channels or 1), 1), tap
         self._factory, self._devices = stream_factory, devices
         self._lock = threading.Lock()
         self._stream = None
@@ -74,10 +78,14 @@ class Recorder:
         self._pre_n = 0
         self.native_sr = sample_rate
         self.device_name = "default input"
+        self._cols = None
         self.info: dict = {}
 
     def _callback(self, indata, frames, time_info, status):
-        x = indata[:, 0].copy()
+        x = (indata[:, self._cols] if self._cols is not None else indata[:, :1])
+        x = (x[:, 0] if x.shape[1] == 1 else x.mean(axis=1)).astype(np.float32, copy=True)
+        if self.tap is not None:
+            self.tap(x)
         with self._lock:
             if self._recording:
                 if self._n < self.max_s * self.native_sr:
@@ -96,24 +104,40 @@ class Recorder:
         try:
             index, name = resolve_device(self.spec, self._devices)
             factory = self._factory
+            max_ch = None
             if factory is None:
                 import sounddevice as sd
                 factory = sd.InputStream
                 dev = sd.query_devices(index, "input")
-                self.native_sr = int(dev["default_samplerate"])
+                self.native_sr = int(dev["default_samplerate"])   # the device's own rate: never ask it to change (REAPER may hold it)
                 name = name or dev["name"]
+                max_ch = int(dev["max_input_channels"])
             self.device_name = name or "default input"
+            first, n = self.channel, self.n_channels
+            if max_ch is not None and first + n - 1 > max_ch:
+                raise MicError(f"{self.device_name!r} has {max_ch} input channel(s), but input_channel = {first}"
+                               + (f" and input_channels = {n}" if n > 1 else "") + ". Run: reaper-voice --list-inputs")
+            kw = {}
+            if max_ch is None:
+                open_ch, self._cols = first - 1 + n, slice(first - 1, first - 1 + n)
+            elif sys.platform == "darwin":
+                # open only the wanted channels of a many-channel device (CoreAudio channel map)
+                kw["extra_settings"] = sd.CoreAudioSettings(channel_map=list(range(first - 1, first - 1 + n)))
+                open_ch, self._cols = n, slice(0, n)
+            else:
+                open_ch, self._cols = first - 1 + n, slice(first - 1, first - 1 + n)
             self._pre.clear()
             self._pre_n = 0
-            self._stream = factory(samplerate=self.native_sr, channels=1, dtype="float32", device=index,
-                                   callback=self._callback)
+            self._stream = factory(samplerate=self.native_sr, channels=open_ch, dtype="float32", device=index,
+                                   callback=self._callback, **kw)
             self._stream.start()
         except MicError:
             self._stream = None
             raise
         except Exception as e:  # PortAudioError, no mic permission, no device
             self._stream = None
-            raise MicError(f"cannot open microphone: {e}") from e
+            raise MicError(f"cannot open microphone {self.device_name!r} channel {self.channel}"
+                           + (f"-{self.channel + self.n_channels - 1}" if self.n_channels > 1 else "") + f": {e}") from e
 
     def start(self) -> None:
         self.open()                          # normally already open; this only matters if the warm open failed

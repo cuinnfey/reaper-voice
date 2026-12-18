@@ -176,7 +176,23 @@ def voice_loop(box: Toolbox, cfg, agent=None, ptt_mode: str = "key", hud=None, o
         signal.signal(signal.SIGTERM, lambda *_: stop_flag.update(stop=True))
     hud.write("starting", f"Loading {cfg.whisper_model} ...")
     get_transcriber(cfg.whisper_model).warm()
-    rec = recorder or Recorder(cfg.sample_rate, cfg.max_record_s, cfg.input_device or None)
+    gate = None
+    if recorder:
+        rec = recorder
+    elif ptt_mode == "talkback":
+        from .audio_input.talkback import TalkbackGate, find_talkback
+        try:
+            dev_name, ch = find_talkback(cfg.input_device or None, cfg.talkback_channel)
+        except MicError as e:
+            hud.write("error", str(e))
+            hud.drop_pid()
+            return
+        gate = TalkbackGate(lambda: ptt.down("talkback"), lambda: ptt.up("talkback"), cfg.talkback_attack_ms / 1000,
+                            cfg.talkback_release_ms / 1000, cfg.talkback_open_db)
+        rec = Recorder(cfg.sample_rate, cfg.max_record_s, dev_name, channel=ch, tap=gate.tap(lambda: rec.native_sr))
+    else:
+        rec = Recorder(cfg.sample_rate, cfg.max_record_s, cfg.input_device or None, channel=cfg.input_channel,
+                       channels=cfg.input_channels)
     try:
         rec.open()                                         # warm stream: opened once here, not on every press
     except MicError as e:
@@ -198,6 +214,8 @@ def voice_loop(box: Toolbox, cfg, agent=None, ptt_mode: str = "key", hud=None, o
             hud.write("error", KEYS_HELP if hud.dir else why + " Falling back to Enter mode.")
     if ptt_mode == "enter":
         ptt.add_enter()
+    elif ptt_mode == "talkback":
+        pass                                               # the gate (above) calls ptt.down / ptt.up
     elif ptt_mode == "spool":
         ptt.add_spool((hud.dir or box.client.dir) / "talk")
     else:
@@ -205,7 +223,10 @@ def voice_loop(box: Toolbox, cfg, agent=None, ptt_mode: str = "key", hud=None, o
     if cfg.ptt_midi_note >= 0 or cfg.ptt_midi_cc >= 0:
         ptt.add_midi(cfg.ptt_midi_port or None, cfg.ptt_midi_note if cfg.ptt_midi_note >= 0 else None,
                      cfg.ptt_midi_cc if cfg.ptt_midi_cc >= 0 else None)
-    how = {"key": f"Hold {cfg.ptt_key} to talk.", "enter": "Press Enter to start talking, Enter again to stop.",
+    if gate:
+        gate.start()
+    how = {"talkback": "Press TALK on the Apollo and speak. Release or pause to send.",
+           "key": f"Hold {cfg.ptt_key} to talk.", "enter": "Press Enter to start talking, Enter again to stop.",
            "spool": "Press your REAPER talk shortcut (reaper_voice_talk.lua) to talk, press it again to send."}[ptt_mode]
     hud.write("ready", f"{how} Mic: {rec.device_name} at {rec.native_sr} Hz.")
     gone_since = None
@@ -225,6 +246,8 @@ def voice_loop(box: Toolbox, cfg, agent=None, ptt_mode: str = "key", hud=None, o
         pass
     finally:
         ptt.close()
+        if gate:
+            gate.close()
         rec.close()
         if stop_flag["stop"]:
             hud.write("off", "Voice control is off.")
@@ -311,9 +334,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--config", default=None)
     ap.add_argument("--voice", action="store_true", help="push-to-talk mic loop")
-    ap.add_argument("--ptt", choices=["key", "enter", "spool"], default="key",
+    ap.add_argument("--ptt", choices=["key", "enter", "spool", "talkback"], default="key",
                     help="key = hold ptt_key (needs macOS permissions); enter = Enter starts, Enter stops; "
-                         "spool = the REAPER action reaper_voice_talk.lua (no permission needed)")
+                         "spool = the REAPER action reaper_voice_talk.lua (no permission needed); "
+                         "talkback = the Apollo TALK button (sound on its TALKBACK input channel)")
+    ap.add_argument("--list-inputs", action="store_true",
+                    help="list input devices with channel count, rate and a live 5 s peak meter per channel, then quit")
     ap.add_argument("--hud", action="store_true", help="write status and replies to <spool>/hud.json for the REAPER HUD window")
     ap.add_argument("--ptt-test", action="store_true", help="print every key pynput sees, then quit with Ctrl-C")
     ap.add_argument("--wav", default=None, help="run one 16 kHz mono wav file through vad+stt+route")
@@ -321,6 +347,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--llm", action="store_true", help="with --selftest: also load the language model (one at a time)")
     ap.add_argument("--stt", action="store_true", help="with --selftest: also load Whisper")
     a = ap.parse_args(argv)
+    if a.list_inputs:
+        from .audio_input.inputs import list_inputs
+        return list_inputs()
     if a.selftest:
         from .selftest import run
         return run(llm=a.llm, stt=a.stt)

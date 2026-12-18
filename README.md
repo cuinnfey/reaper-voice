@@ -94,6 +94,31 @@ Three things are left for you to do by hand:
 
 If you prefer to run it from Terminal: `.venv/bin/python -m reaper_voice.main --voice` (hold right Option to talk; this needs the Input Monitoring permission for your terminal), or `--ptt enter` (Enter to start, Enter to stop).
 
+## Using a UA Apollo
+
+Pick the channel your mic is on. Run `.venv/bin/python -m reaper_voice.main --list-inputs`. It lists every input device with its channel count and sample rate, then shows a live peak meter for each channel for 5 seconds per device (talk while it runs). The Apollo's channels carry their Console names (`MIC/LINE/HIZ 1`, `ADAT 1`, `TALKBACK 1`, ...). Then set, in `~/.reaper_voice/config.toml`:
+
+```toml
+input_device = "Universal Audio"   # part of the device name
+input_channel = 1                  # 1-based. Use input_channels = 2 for a pair (mixed to mono)
+```
+
+It opens the device at the rate the Apollo already runs (44.1, 48, 88.2, 96 or 192 kHz) and never changes it. It reads the audio and resamples to 16 kHz. Core Audio lets several apps read an input at once, so REAPER can have the Apollo open at the same time. Errors name the device and the channel.
+
+**Apollo TALK button as push-to-talk.** UA documents no way to read the TALK button from the computer. What it does document: the talkback mic is a Core Audio input (`TALKBACK 1` and `TALKBACK 2`, the same mono signal), and it carries sound only while TALK is on ([Talkback](https://help.uaudio.com/hc/en-us/articles/26489966354836-Talkback)). So sound on that channel means TALK is on. Start with:
+
+```
+.venv/bin/python -m reaper_voice.main --voice --ptt talkback
+```
+
+1. Connect the Apollo and open UAD Console. Nothing else to route: the driver already offers `TALKBACK 1/2` as inputs. (Thunderbolt models can change those channels in Console Settings > I/O Matrix.)
+2. Apollo x4 (desktop): press the hardware MONITOR button so it is in monitor mode, then press TALK. On a rack x8p: set the FCN button to TALKBACK in Console Settings > Hardware, then press FCN. With both units, the desktop unit is the talkback unit.
+3. Press TALK and speak. A quick press latches it on, holding it for more than 0.5 s makes it momentary. The clip ends 0.6 s after you stop (or let go).
+
+Optional lines (`config.toml` defaults shown): `talkback_channel = 0` (0 finds the channel named TALKBACK), `talkback_attack_ms = 150`, `talkback_release_ms = 600`, `talkback_open_db = -50.0`. Console's DIM turns on by itself while TALK is on. This mode uses the talkback mic as the voice input, so it replaces the normal mic channel and cannot be combined with the REAPER toolbar toggle (`--ptt spool`). A footswitch or MIDI pad still works with `ptt_midi_*`.
+
+Checked on a real Apollo: the device and its 64 channel names are read, `--list-inputs` meters them, and one channel opens alone while REAPER is running. Not checked: pressing TALK (not done on the owner's hardware), 44.1/88.2/96/192 kHz on the device (the unit was at 48 kHz; those rates are tested as resampling only), and a full talkback run into REAPER.
+
 ## Things you can say
 
 - "play", "stop", "record", "undo", "redo", "save"

@@ -25,6 +25,14 @@ sample_rate = 16000
 max_record_s = 15
 # input_device: "" = system default, or any part of the device name ("MacBook Pro Microphone"). Names: python -m sounddevice
 input_device = ""
+# Multi-channel interface (UA Apollo): the channel your mic is on (1-based; see: reaper-voice --list-inputs), and 2 for a pair.
+input_channel = 0
+input_channels = 1
+# --ptt talkback (Apollo TALK button): 0 = find the channel labelled TALKBACK. Sound on it for 150 ms = pressed, quiet for 600 ms = released.
+talkback_channel = 0
+talkback_attack_ms = 150
+talkback_release_ms = 600
+talkback_open_db = -50.0
 # Clips shorter than this (seconds) are ignored without running VAD (a shortcut that fires twice, or a tap).
 min_clip_s = 0.3
 vad_pad_ms = 150
