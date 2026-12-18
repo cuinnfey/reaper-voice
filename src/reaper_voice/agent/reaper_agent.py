@@ -12,7 +12,7 @@ from .tools import Toolbox
 
 # Confirms come from the user via the fast path ("yes"/"no"). The LLM must not answer its own confirm:
 # with these tools qwen2.5:3b called confirm_pending then apply_fx_copy in an endless loop.
-USER_ONLY = ("confirm_pending", "apply_fx_copy", "apply_organization", "repeat_last")
+USER_ONLY = ("confirm_pending", "remove_filter", "apply_fx_copy", "apply_organization", "repeat_last")
 
 
 # Tools the code and tests have but the 3B model does not see: get_info covers the three reads, set_loop(enable=False) clears.

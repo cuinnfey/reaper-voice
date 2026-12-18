@@ -318,7 +318,7 @@ class MockReaperClient:
         if a["fx"] == "ReaEQ":
             for n in range(1, 5):
                 params.update({
-                    f"Enabled-Band {n}": {"value": 0}, f"Type-Band {n}": {"value": "band"},
+                    f"Enabled-Band {n}": {"value": 0, "onoff": True}, f"Type-Band {n}": {"value": "band"},
                     f"Freq-Band {n}": {"value": 1000.0, "min": 20, "max": 20000},
                     f"Gain-Band {n}": {"value": 0.0, "min": -24, "max": 24},
                     f"Q-Band {n}": {"value": 1.0, "min": 0.1, "max": 10}})
@@ -356,7 +356,7 @@ class MockReaperClient:
         n = next((n for n in range(1, 5) if not p[f"Enabled-Band {n}"]["value"]), None)
         if n is None:
             return error("no_free_band", "all ReaEQ bands in use")
-        p[f"Enabled-Band {n}"] = {"value": 1}
+        p[f"Enabled-Band {n}"] = {"value": 1, "onoff": True}
         p[f"Type-Band {n}"] = {"value": a["band_type"]}
         for k, v in (("Freq", a.get("freq_hz")), ("Gain", a.get("gain_db")), ("Q", a.get("q"))):
             if v is not None:

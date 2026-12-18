@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from ..matching.filters import spoken_kind, words_regex
 from ..matching.fx import spoken_numbers
 from ..matching.words import cfg
 from .intents import Intent
@@ -56,7 +57,35 @@ _WHICH_INPUT = re.compile(r"^(?:which|what)\s+input\s+is\s+(?:the\s+)?(.+?)\s+(?
 _PRESET_STEP = re.compile(r"^(?:go to the\s+|go to\s+)?(next|previous|prev|last)\s+preset$")
 _PRESET_SET = re.compile(rf"^(?:(?:set|go to|jump to|use|load|select)\s+)?(?:the\s+)?preset(?:\s+(?:to|number))?\s+{_N}$")
 _PRESET_FAV = re.compile(r"^(?:(?:mark|save|add)\s+(?:this|the current)\s+preset\s+(?:as\s+)?(?:a\s+)?favou?rite|favou?rite\s+(?:this\s+)?preset)$")
+def _fw(n: str = "f") -> str:
+    return rf"(?P<{n}>{words_regex()})(?: filter)?"
+_FW = _fw()           # a spoken filter: high pass, low cut, hpf...
+_FON = r"(?:on|from|in|for|of)"
+# "drastic" is what Whisper heard for "add a" (2026-12-18 15:35): a word nobody says about a filter, so safe to accept.
+_FILT_OFF = re.compile(rf"^(?:(?:remove|delete|disable|kill|bypass|get rid of|take off|take out|switch off|turn off|cut)\s+(?:the\s+|that\s+|my\s+)?{_FW}"
+                       rf"|(?:turn|switch)\s+(?:the\s+|my\s+)?{_fw('g')}\s+off)\s+{_FON}\s+{_T}(?P<t>.+)$")
+_FILT_ADD = re.compile(rf"^(?:add|put|insert|create|drastic)\s+(?:a\s+|an\s+|the\s+)?{_FW}(?:\s+at\s+(?P<h1>\d+(?:\.\d+)?)\s*hz)?\s+{_FON}\s+{_T}(?P<t>.+?)(?:\s+at\s+(?P<h2>\d+(?:\.\d+)?)\s*hz)?$")
+_FILT_MOVE = re.compile(rf"^(?:move|turn|bring|put|push|pull|raise|lower|set|change)\s+(?:the\s+|my\s+)?{_FW}\s+(?P<d>up|down)(?:\s+(?P<s>a bit|a little bit|a little|slightly|a lot))?(?:\s+in frequency)?(?:\s+{_FON}\s+{_T}(?P<t>.+))?$")
+_FILT_SET = re.compile(rf"^(?:set|move|put|bring|change|turn)\s+(?:the\s+|my\s+)?{_FW}\s+to\s+(?P<h>\d+(?:\.\d+)?)\s*(?:hz)?(?:\s+{_FON}\s+{_T}(?P<t>.+))?$")
+_FSTEP = {"a bit": 0.1, "a little bit": 0.1, "a little": 0.1, "slightly": 0.1, "a lot": 0.3, None: 0.1}
 _MIC_MOVED = re.compile(r"^(?:has|have|did)\s+(?:the\s+|a\s+|any\s+)?(.*?)\s*mics?\s+(?:moved|move|shifted)$")
+
+
+def _filter_intent(t: str) -> Intent | None:
+    """High pass / low pass: off, add, move, set. Words: data/fx_params.toml [words]."""
+    t = t.replace("-", " ")
+    if m := _FILT_OFF.match(t):
+        return Intent("remove_filter", {"track": m.group("t").strip(), "kind": spoken_kind(m.group("f") or m.group("g") or "")})
+    if m := _FILT_ADD.match(t):
+        k = spoken_kind(m.group("f"))
+        hz = m.group("h1") or m.group("h2")
+        return Intent("add_eq_band", {"track": m.group("t").strip(), "band_type": "highpass" if k == "hp" else "lowpass", **({"freq_hz": float(hz)} if hz else {})})
+    if m := _FILT_MOVE.match(t):
+        d = _FSTEP[m.group("s")] * (1 if m.group("d") == "up" else -1)
+        return Intent("set_fx_param", {"track": (m.group("t") or "").strip() or None, "fx": None, "param": m.group("f").removesuffix(" filter"), "value": d, "mode": "relative", "unit": "percent"})
+    if m := _FILT_SET.match(t):
+        return Intent("set_fx_param", {"track": (m.group("t") or "").strip() or None, "fx": None, "param": m.group("f").removesuffix(" filter"), "value": float(m.group("h")), "unit": "hz"})
+    return None
 
 
 def route(text: str) -> Intent | None:
@@ -115,6 +144,8 @@ def route(text: str) -> Intent | None:
         return Intent("create_track", {"name": m.group(1).strip()})
     if m := _PHASE.match(t):
         return Intent("set_track_phase_width", {"track": m.group(1).strip(), "invert_phase": True})
+    if filt := _filter_intent(t):
+        return filt
     if m := _BYPASS.match(t):
         return Intent("fx_enable", {"track": m.group(3).strip(), "fx": m.group(2).strip(), "enabled": m.group(1) != "bypass"})
     if m := _SIDECHAIN.match(t):

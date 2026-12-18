@@ -77,19 +77,19 @@
   result: {ok: false, needs: choose}
 - id: 14
   say: move the high pass filter down slightly in frequency
-  route: agent
+  route: fast
   setup:
     - {tool: add_fx, args: {track: Snare Top, fx_name: ReaEQ}}
     - {tool: add_eq_band, args: {track: Snare Top, band_type: highpass}}
-  calls: [{tool: set_fx_param, args: {track: null, fx: null, param: high pass freq, value: -0.1, mode: relative, unit: percent}}]
+  calls: [{tool: set_fx_param, args: {track: null, fx: null, param: high pass, value: -0.1, mode: relative, unit: percent}}]
   assert: [{fx_param: [Snare Top, ReaEQ, Freq-Band 1, 72]}]
 - id: 15
   say: set the high pass to 80 hertz
-  route: agent
+  route: fast
   setup:
     - {tool: add_fx, args: {track: Snare Top, fx_name: ReaEQ}}
     - {tool: add_eq_band, args: {track: Snare Top, band_type: highpass, freq_hz: 120}}
-  calls: [{tool: set_fx_param, args: {track: null, fx: null, param: high pass freq, value: 80, unit: hz}}]
+  calls: [{tool: set_fx_param, args: {track: null, fx: null, param: high pass, value: 80, unit: hz}}]
   assert: [{fx_param: [Snare Top, ReaEQ, Freq-Band 1, 80]}]
 - id: 16
   say: record enable the drums
@@ -539,7 +539,7 @@
   calls: [{tool: fx_enable, args: {track: all the drums, fx: eq, enabled: false}}]
 - id: 93
   say: add a high pass filter on the kick tracks
-  route: agent
+  route: fast
   calls: [{tool: add_eq_band, args: {track: kick tracks, band_type: highpass}}]
 - id: 94
   say: turn off the reaeq on the drum tracks
@@ -547,13 +547,13 @@
   calls: [{tool: fx_enable, args: {track: the reaeq on the drum tracks, fx: reaeq, enabled: false}}]
 - id: 95
   say: add a low pass filter on all heqs
-  route: agent
+  route: fast
   calls: [{tool: add_eq_band, args: {track: all heqs, band_type: lowpass}}]
 - id: 96
   say: add a high pass filter on the pro q on the kick tracks
-  route: agent
-  calls: [{tool: add_eq_band, args: {track: kick tracks, band_type: highpass}}]
+  route: fast
+  calls: [{tool: add_eq_band, args: {track: pro q on the kick tracks, band_type: highpass}}]
 - id: 97
   say: move the low pass down a bit
-  route: agent
+  route: fast
   calls: [{tool: set_fx_param, args: {param: low pass, value: -0.1, mode: relative, unit: percent}}]

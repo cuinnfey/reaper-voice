@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import queue
 import sys
@@ -33,6 +34,9 @@ def result_reply(run_log: list[dict], said: str) -> str:
     return " ".join(out) if last.get("ok") else " ".join(out + [last["summary"]])
 
 
+NO_COMMAND = "I didn't catch a command in: {heard}. Try: remove the high pass on the kick, or mute the snare."
+
+
 def handle(text: str, box: Toolbox, agent=None, timer: StageTimer | None = None) -> tuple[str, dict]:
     """Route one utterance. Returns (reply, timing record). A timer from the audio stages may be passed in."""
     box.timer = timer = timer or StageTimer()
@@ -55,6 +59,12 @@ def handle(text: str, box: Toolbox, agent=None, timer: StageTimer | None = None)
         with timer.stage("llm"):
             reply = result_reply(box.run_log, str(agent(norm)).strip())
         path = "agent"
+        if not box.run_log:         # the model (after its one retry) called nothing: its words may claim work that never happened
+            reply = NO_COMMAND.format(heard=text.strip() or norm)
+    if not reply.strip():           # never silent: whatever the path
+        reply = NO_COMMAND.format(heard=text.strip() or norm)
+    if reply.startswith("I didn't catch a command"):
+        logging.getLogger("reaper_voice").warning("no command in %r (route %s)", text, path)
     if getattr(box.cfg, "utterance_log", True):
         utterlog.append(box.cfg.log_dir, utterlog.record(text, norm, path, box.run_log, reply))
     return reply, timer.log(path=path, text=norm)

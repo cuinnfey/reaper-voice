@@ -527,6 +527,67 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
             return self._done(" ".join(parts), tracks=[r.get("track") for r in ok])
         return self._bulk(ts, st, f"Add a {band_type} on {len(ts)} tracks", run) if len(ts) > 1 else run()
 
+    # ---------- filter off (the plugin stays) ----------
+    def remove_filter(self, track: str, kind: Literal["hp", "lp"] = "hp", fx: str | None = None) -> dict:
+        """Turn the high pass (kind hp) or low pass (lp) off on the EQ that has it: the plugin's own On switch (H-EQ), or the
+        ReaEQ band disabled. The plugin is NOT removed. Words: "remove / turn off / disable the high pass on X"."""
+        st = self._state()
+        if b := self._recording_block("remove_filter", st):
+            return b
+        track, fx = self._split_target(track, fx, st)
+        ts, err = self._targets(track, st)
+        if err:
+            return err
+        label = filters.LABEL[kind]
+
+        def run():
+            ok, none, bad = [], [], []
+            for t in ts:
+                r = self._filter_off(t, fx, kind)
+                (ok if r["ok"] else none if r.get("needs") == "none" else bad).append(r)
+            names = [r["track"] for r in ok]
+            said = [f"{label} off on {', '.join(names)}." if len(names) <= 3 else f"{label} off on {len(names)} tracks: {', '.join(names)}."] if ok else []
+            if none:
+                said.append(f"{', '.join(r['track'] for r in none)} has no {label.lower()}." if len(none) <= 3 else f"{len(none)} tracks have no {label.lower()}.")
+            said += [r["summary"] for r in bad]
+            if ok and not bad:
+                return self._done(" ".join(said), tracks=names)
+            return self._fail(" ".join(said), needs="retry", tracks=names)
+        return self._bulk(ts, st, f"Turn the {label.lower()} off on {len(ts)} tracks", run) if len(ts) > 1 else run()
+
+    def _filter_off(self, t: dict, named: str | None, kind: str) -> dict:
+        label = filters.LABEL[kind]
+        if named and self._fx_index(t, named) is None:
+            return self._fail(f"{t['name']} has no {self._fx_label(named)}.", needs="none", track=t["name"])
+        idx = [self._fx_index(t, named)] if named else [i for i, f in enumerate(t["fx"]) if self._is_eq(f)]
+        for i in idx:
+            fx = t["fx"][i]
+            pr = self._w("get_fx_params", {"guid": t["guid"], "fx_index": i, "names_only": True})      # names only: no writes
+            if not pr["ok"]:
+                return self._err(pr)
+            params = {p["name"]: p for p in pr["result"]["params"]}
+            if parse_entry(fx).base == "ReaEQ":
+                want = "highpass" if kind == "hp" else "lowpass"
+                n = next((n for n in range(1, 9) if params.get(f"Type-Band {n}", {}).get("value") == want and params.get(f"Enabled-Band {n}", {}).get("value")), None)
+                if n is None:
+                    continue
+                param = f"Enabled-Band {n}"
+            else:
+                m = filters.filter_map(fx, list(params)).get(kind)
+                if not m:
+                    continue
+                if "on" not in m:
+                    return self._fail(f"{fx} on {t['name']} has no switch for its {label.lower()}.", needs="retry", track=t["name"])
+                param = m["on"]
+            r = self._w("set_fx_param", {"guid": t["guid"], "fx_index": i, "param": param, "value": 0}, f"Voice: {label.lower()} off on {t['name']}")
+            if not r["ok"]:
+                return self._err(r)
+            if not str(r["result"].get("display", "")).strip().lower().startswith("off"):
+                return self._fail(f"I switched {fx} on {t['name']} but its {label.lower()} does not read Off.", needs="retry", track=t["name"])
+            self.focus.touch_fx(t, i, fx, param)
+            return self._done(f"{label} off on {t['name']}.", track=t["name"], fx=fx, fx_index=i, param=param)
+        return self._fail(f"{t['name']} has no {label.lower()}.", needs="none", track=t["name"])
+
     def set_fx_param(self, track: str | None, fx: str | None, param: str, value: float | str,
                      mode: Literal["absolute", "relative", "percent_of_range"] = "absolute",
                      unit: Literal["hz", "db", "ms", "ratio", "normalized", "percent"] | None = None) -> dict:
@@ -561,7 +622,11 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         return {"ok": True, "summary": f"Done on {len(rs)} tracks.", "tracks": [r.get("track") for r in rs]}
 
     def _set_fx_param_on(self, t: dict, lt: dict, fx, param, value, mode, unit) -> dict:
-        if fx in (None, ""):
+        if fx in (None, "") and filters.words_kind(param) and not (lt.get("guid") == t["guid"] and lt.get("fx_index") is not None):
+            idx = next((i for i, f in enumerate(t["fx"]) if self._is_eq(f)), None)      # "the high pass on X": X's EQ
+            if idx is None:
+                return self._fail(f"{t['name']} has no EQ.", needs="retry")
+        elif fx in (None, ""):
             idx = lt["fx_index"] if lt.get("guid") == t["guid"] else (0 if len(t["fx"]) == 1 else None)
             if idx is None:
                 return self._fail(f"Which effect on {t['name']}: {', '.join(t['fx'])}?", needs="choose", candidates=t["fx"])
@@ -871,7 +936,7 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         return p.run()
 
     TOOL_NAMES = ("transport_control", "set_track_state", "set_track_volume_db", "set_track_pan", "manage_marker",
-                  "edit_action", "get_project_summary", "adjust_volume_db", "add_fx", "add_eq_band", "set_fx_param",
+                  "edit_action", "get_project_summary", "adjust_volume_db", "add_fx", "add_eq_band", "remove_filter", "set_fx_param",
                   "record_arm", "record_control", "delete_last_recording", "set_metronome", "save_project_template",
                   "save_project_as", "plan_fx_copy", "apply_fx_copy", "organize_tracks", "apply_organization",
                   "select_tracks", "list_tracks", "confirm_pending", "repeat_last",

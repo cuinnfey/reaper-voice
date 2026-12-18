@@ -41,3 +41,26 @@ def test_routes(text, tool, args):
                                   "organize the tracks for me", "record enable the drums"])
 def test_not_fast(text):
     assert route(normalize(text)) is None
+
+
+@pytest.mark.parametrize("text,tool,args", [
+    ("Remove high-pass filter on junk.", "remove_filter", {"track": "junk", "kind": "hp"}),
+    ("turn off the low pass on the drums", "remove_filter", {"track": "drums", "kind": "lp"}),
+    ("remove the high pass on all heqs", "remove_filter", {"track": "all heqs", "kind": "hp"}),
+    ("turn the high pass off on junk", "remove_filter", {"track": "junk", "kind": "hp"}),
+    ("get rid of the hpf on junk", "remove_filter", {"track": "junk", "kind": "hp"}),
+    ("bypass the low cut on junk", "remove_filter", {"track": "junk", "kind": "hp"}),
+    ("Drastic high pass filter on junk.", "add_eq_band", {"track": "junk", "band_type": "highpass"}),
+    ("put a low pass on the kick at 9000 hertz", "add_eq_band", {"track": "kick", "band_type": "lowpass", "freq_hz": 9000.0}),
+    ("set the high pass to 100 hertz on junk", "set_fx_param", {"track": "junk", "param": "high pass", "value": 100.0, "unit": "hz"}),
+    ("move the low pass down a lot", "set_fx_param", {"track": None, "param": "low pass", "value": -0.3, "mode": "relative"}),
+])
+def test_filter_routes(text, tool, args):
+    i = route(normalize(text))
+    assert i and i.tool == tool and all(i.args[k] == v for k, v in args.items()), i
+
+
+@pytest.mark.parametrize("text", ["remove the heq on junk", "remove the high pass plugin", "bypass the eq on the kick", "delete the reaeq on junk"])
+def test_plugin_removal_is_not_a_filter(text):
+    i = route(normalize(text))
+    assert i is None or i.tool not in ("remove_filter", "add_eq_band")

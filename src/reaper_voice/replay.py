@@ -8,6 +8,7 @@ A case is what the user said plus what the MODEL did with it (`call`: tool and a
 been), so a failure here is our code (targets, plans, replies), never the model. Model misses are listed under
 `model_misses` in the file and counted, not replayed. Fields per turn:
 
+    agent:   true when the model is asked and calls nothing (status no_tool)
     say:     what was heard (goes through main.handle: fast path, pending "which one", then the scripted model)
     call:    {tool, args}  the call the model makes (leave out for a fast-path command)
     expect:  status ok|asked|failed, tracks [spoken names, as a set], fx_on {track: plugin text}, reply_has, reply_not, fx_not_on [tracks],
@@ -68,7 +69,7 @@ def _turn_targets(box: Toolbox) -> set[str]:
 def check(turn: dict, box: Toolbox, reply: str) -> list[str]:
     exp, bad = turn.get("expect", {}), []
     calls = box.run_log
-    got = utterlog.status_of(calls, "agent" if turn.get("call") else "fast")
+    got = utterlog.status_of(calls, "agent" if turn.get("call") or turn.get("agent") else "fast")
     if "status" in exp and got != exp["status"]:
         bad.append(f"status {got} != {exp['status']} ({reply})")
     if "tracks" in exp and _turn_targets(box) != set(exp["tracks"]):

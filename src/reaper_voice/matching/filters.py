@@ -72,3 +72,15 @@ def filter_param(fx_name: str, names: list[str], query: str) -> str | None:
     if not wk:
         return None
     return filter_map(fx_name, names).get(wk[0], {}).get(wk[1])
+
+
+def words_regex() -> str:
+    """Regex alternation of every spoken filter word (data/fx_params.toml [words]), longest first. Hyphens are spaces."""
+    w = _cfg()["words"]
+    return "|".join(re.escape(x) for x in sorted({x for k in KINDS for x in w[k]}, key=len, reverse=True))
+
+
+def spoken_kind(word: str) -> str | None:
+    """"high pass filter" -> "hp", "low cut" -> "hp", "high cut" -> "lp". None for other words."""
+    wk = words_kind(word.strip())
+    return wk[0] if wk and wk[1] == "freq" else None

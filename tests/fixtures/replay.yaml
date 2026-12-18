@@ -313,6 +313,95 @@ cases:
   setup: {oh l: [H-EQ Stereo]}
   call: {tool: set_fx_param, args: {track: oh l, fx: heq, param: high pass slope, value: 24}}
   expect: {status: failed, reply_has: no high pass slope setting, params: {oh l: {H-EQ Stereo: {HP On/Off: 0}}}}
+# ---- "remove / turn off the high pass" and never silent (owner, 15:36 on 2026-12-18) ----
+- id: f01
+  src: reported
+  was: code
+  note: "owner: 'Remove high-pass filter on junk.' (H-EQ) got no tool call and no reply. Now a fast-path command: H-EQ HP On/Off goes off."
+  setup: {junk: [H-EQ Stereo]}
+  turns:
+  - {say: Drastic high pass filter on junk., expect: {status: ok, reply_has: High pass on, params: {junk: {H-EQ Stereo: {HP On/Off: 1}}}}}
+  - {say: Remove high-pass filter on junk., expect: {status: ok, reply_has: High pass off on, params: {junk: {H-EQ Stereo: {HP On/Off: 0}}}, fx_list: {junk: [H-EQ Stereo]}}}
+- id: f02
+  src: reported
+  was: code
+  note: "the same sentence when the track has a ReaEQ high pass band; the band is disabled, the plugin stays"
+  turns:
+  - {say: add a high pass filter on junk, expect: {status: ok, fx_on: {junk: ReaEQ}}}
+  - {say: Remove high-pass filter on junk., expect: {status: ok, reply_has: High pass off on, params: {junk: {ReaEQ: {Enabled-Band 1: 0}}}}}
+- id: f03
+  src: reported
+  was: code
+  setup: {junk: [H-EQ Stereo]}
+  turns:
+  - {say: put a high pass on junk, expect: {status: ok}}
+  - {say: disable the low cut on junk, expect: {status: ok, params: {junk: {H-EQ Stereo: {HP On/Off: 0}}}}}
+- id: f04
+  src: reported
+  was: code
+  setup: {junk: [H-EQ Stereo]}
+  turns:
+  - {say: add a low pass filter on junk, expect: {status: ok, params: {junk: {H-EQ Stereo: {LP On/Off: 1}}}}}
+  - {say: get rid of the lpf on junk, expect: {status: ok, params: {junk: {H-EQ Stereo: {LP On/Off: 0}}}}}
+- id: f05
+  src: reported
+  was: code
+  note: "'bypass the high pass' is the filter, not an fx bypass of a plugin called high pass"
+  setup: {junk: [H-EQ Stereo]}
+  turns:
+  - {say: put a high pass on junk, expect: {status: ok}}
+  - {say: bypass the high pass on junk, expect: {status: ok, params: {junk: {H-EQ Stereo: {HP On/Off: 0}}}}}
+- id: f06
+  src: reported
+  was: code
+  setup: {junk: [H-EQ Stereo]}
+  turns:
+  - {say: put a high pass on junk, expect: {status: ok}}
+  - {say: turn the high pass off on junk, expect: {status: ok, params: {junk: {H-EQ Stereo: {HP On/Off: 0}}}}}
+- id: f07
+  src: reported
+  was: code
+  note: "owner's variant: low pass off on the drums (a folder: every drum track that has one)"
+  setup: {kick in: [H-EQ Stereo], kick out: [H-EQ Stereo]}
+  turns:
+  - {say: add a low pass filter on the kick tracks, expect: {status: ok}}
+  - {say: turn off the low pass on the drums, expect: {status: asked, reply_has: Turn the low pass off on 9 tracks}}
+  - {say: "yes", expect: {status: ok, params: {kick in: {H-EQ Stereo: {LP On/Off: 0}}, kick out: {H-EQ Stereo: {LP On/Off: 0}}}}}
+- id: f08
+  src: reported
+  was: code
+  note: "owner's variant: remove the high pass on all heqs (every track with an H-EQ, one plan and one yes above the limit)"
+  setup: {oh l: [H-EQ Stereo], oh r: [H-EQ Stereo]}
+  turns:
+  - {say: add a high pass filter on all heqs, expect: {status: ok}}
+  - {say: remove the high pass on all heqs, expect: {status: ok, tracks: [oh l, oh r], params: {oh l: {H-EQ Stereo: {HP On/Off: 0}}, oh r: {H-EQ Stereo: {HP On/Off: 0}}}}}
+- id: f09
+  src: reported
+  was: code
+  note: "the plugin removal stays out of the filter path; nothing is switched off, nothing is silent"
+  setup: {junk: [H-EQ Stereo]}
+  turns:
+  - {say: put a high pass on junk, expect: {status: ok}}
+  - {say: remove the heq on junk, agent: true, expect: {status: no_tool, reply_has: "I didn't catch a command in: remove the heq on junk", params: {junk: {H-EQ Stereo: {HP On/Off: 1}}}}}
+- id: f10
+  src: reported
+  was: code
+  note: no filter on the track, say so
+  turns:
+  - {say: remove the high pass on kick in, expect: {status: failed, reply_has: has no high pass}}
+- id: f11
+  src: reported
+  was: code
+  note: "never silent: the model calls nothing, even claims it worked"
+  turns:
+  - {say: please frobnicate the widgets, agent: true, model_says: Done!, expect: {status: no_tool, reply_has: "I didn't catch a command in: please frobnicate the widgets", reply_not: Done}}
+- id: f12
+  src: reported
+  was: code
+  setup: {junk: [H-EQ Stereo]}
+  turns:
+  - {say: set the high pass to 100 hertz on junk, expect: {status: ok, params: {junk: {H-EQ Stereo: {HP Freq: 100.0}}}}}
+  - {say: move the high pass up a bit, expect: {status: ok, params: {junk: {H-EQ Stereo: {HP Freq: 110.0}}}}}
 
 model_misses:
 - {say: add heq to the drum tracks, what: "the model made no tool call and said nothing", src: heard}
