@@ -1,5 +1,5 @@
-"""Plugin matcher against a frozen list built from research/plugins.json (4410 raw FX strings, all formats).
-The list is a reconstruction, not a dump from REAPER: see tests/fixtures/fx_list.json notes in BATCH1_DONE.md."""
+"""Plugin matcher against a small frozen list of raw FX strings (REAPER's own plugins plus a few well-known
+commercial ones, in REAPER's "FORMAT: name (vendor)" form). It is a test list, not anyone's installed plugins."""
 import json
 from pathlib import Path
 
