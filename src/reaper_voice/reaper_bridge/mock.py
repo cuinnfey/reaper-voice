@@ -207,7 +207,8 @@ class MockReaperClient:
             fx = t["fx"][a["fx_index"]]
             self.param_reads.append((fx["name"], a.get("names_only"), a.get("params")))
             if a.get("params"):
-                return self._ok(name=fx["name"], params=[{"name": k, "min": 0.0, "max": 1.0, **v} for k, v in fx["params"].items() if k in a["params"]])
+                return self._ok(name=fx["name"], params=[{"name": k, "min": 0.0, "max": 1.0, **v, "display": self._disp(v, v["value"]),
+                                                          "numeric": not v.get("enum")} for k, v in fx["params"].items() if k in a["params"]])
             if a.get("names_only") and fx["name"] != "ReaEQ":      # like the bridge: ReaEQ has its own full view
                 return self._ok(name=fx["name"], params=[{"name": k, "norm": 0.5} for k in fx["params"]])
             return self._ok(name=fx["name"], params=[{"name": k, **v} for k, v in fx["params"].items()])
@@ -331,11 +332,24 @@ class MockReaperClient:
                                f"{k} Type": {"value": "usvint", "min": 0, "max": 1},
                                f"{k} Freq": {"value": 30.0 if k == "HP" else 16056.0, "min": 16, "max": 21096, "hz": True},
                                f"{k} Q": {"value": 50.0, "min": 1, "max": 100}})
+            for k, hz in (("LF", 87.0), ("LMF", 494.0), ("MF", 988.0), ("HMF", 3520.0), ("HF", 8372.0)):    # band layout read live
+                params.update({f"{k} On/Off": {"value": 1, "min": 0, "max": 1, "onoff": True},
+                               f"{k} Freq": {"value": hz, "min": 22, "max": 21096, "hz": True},
+                               f"{k} Q": {"value": 1.0, "min": 0.1, "max": 10},
+                               f"{k} Gain": {"value": 0.0, "min": -18, "max": 18, "db": True}})
+            params["HF Shape"] = {"value": 0.0, "min": 0, "max": 1, "enum": ["Shelf", "Bell"]}
+            params["LF Shape"] = {"value": 0.0, "min": 0, "max": 1, "enum": ["Shelf", "Bell"]}
+            for k in ("Output Left", "Output Right", "Input Left/M", "Input Right/S"):
+                params[k] = {"value": 0.0, "min": -30, "max": 12, "db": True}
+            params["Wet"] = {"value": 100.0, "min": 0, "max": 100, "pct": True}
+            params["Analyzer On/Off"] = {"value": 1, "min": 0, "max": 1, "onoff": True}
             params["Bypass"] = {"value": 0, "min": 0, "max": 1}
         elif a["fx"].startswith("Pro-Q"):
             params = {"Band 1 Gain": {"value": 0.0, "min": -30, "max": 30}, "Band 1 Frequency": {"value": 1000.0, "min": 10, "max": 30000}}
         elif a["fx"] == "ReaComp":
-            params = {"Thresh": {"value": -20.0, "min": -60, "max": 0}, "Ratio": {"value": 4.0, "min": 1, "max": 100}}
+            params = {"Thresh": {"value": -20.0, "min": -60, "max": 0, "db": True}, "Ratio": {"value": 4.0, "min": 1, "max": 100},
+                  "Attack": {"value": 10.0, "min": 0, "max": 500, "ms": True}, "Release": {"value": 100.0, "min": 1, "max": 5000, "ms": True},
+                  "Wet": {"value": 0.0, "min": -60, "max": 0, "db": True}}
         fx = {"name": a["fx"], "raw": raw, "params": params, "preset": a.get("preset"), "enabled": True,
               "presets": list(self.fx_presets.get(a["fx"], [])), "preset_index": -1}
         if a.get("position") == "start":
@@ -371,10 +385,23 @@ class MockReaperClient:
         if not t or a["fx_index"] >= len(t["fx"]) or a["param"] not in t["fx"][a["fx_index"]]["params"]:
             return error("not_found", "param not found")
         p = t["fx"][a["fx_index"]]["params"][a["param"]]
-        p["value"] = a["value"]
         self.s["last_touched"] = {"guid": t["guid"], "fx_index": a["fx_index"], "param": a["param"]}
-        v = a["value"]
-        return self._ok(display=("On" if v >= 0.5 else "Off") if p.get("onoff") else f"{v:g} Hz" if p.get("hz") else f"{v:g}")
+        if isinstance(a.get("display"), str):               # an enum by its shown text
+            names = p.get("enum") or []
+            hit = next((i for i, n in enumerate(names) if n.lower() == a["display"].lower()), None)
+            if hit is None:
+                return error("not_found", f"no setting of {a['param']} reads {a['display']}")
+            p["value"] = float(hit)
+            return self._ok(display=names[hit])
+        p["value"] = a["value"]
+        return self._ok(display=self._disp(p, a["value"]))
+
+    @staticmethod
+    def _disp(p, v):
+        if p.get("enum"):
+            return p["enum"][int(v)] if isinstance(v, (int, float)) and int(v) < len(p["enum"]) else str(v)
+        return (("On" if v >= 0.5 else "Off") if p.get("onoff") else f"{v:g} Hz" if p.get("hz") else f"{v:.2f} dB" if p.get("db")
+                else f"{v:g} ms" if p.get("ms") else f"{v:g} %" if p.get("pct") else f"{v:g}")
 
     def _op_record_arm(self, a):
         if a.get("exclusive"):
@@ -493,6 +520,36 @@ class MockReaperClient:
         was = f.get("enabled", True)
         f["enabled"] = (not was) if a.get("enabled") is None else a["enabled"]
         return self._ok(enabled=f["enabled"], was=was)
+
+    def _op_fx_show(self, a):
+        t = self._t(a["guid"])
+        if not t or a["fx_index"] >= len(t["fx"]):
+            return error("not_found", "fx not found")
+        f, want = t["fx"][a["fx_index"]], a.get("state") != "hide"
+        key = "chain" if a.get("chain") else "window"
+        was = f.get(key, False)
+        f[key] = want
+        self.s.setdefault("view_calls", []).append((t["name"], a["fx_index"], key, a.get("state")))
+        return self._ok(open=want, was=was, changed=was != want)
+
+    def _op_ui_view(self, a):
+        s = self.s
+        if a["what"] == "mixer":
+            was = s.get("mixer", False)
+            want = {"show": True, "hide": False}.get(a.get("state"), not was)
+            s["mixer"] = want
+            s.setdefault("view_calls", []).append(("mixer", a.get("state")))
+            return self._ok(visible=want, was=was, changed=was != want)
+        if a["what"] == "fx_windows":
+            ts = [self._t(g) for g in a["guids"]] if a.get("guids") else s["tracks"]
+            n = 0
+            for t in ts:
+                for f in t["fx"]:
+                    n += bool(f.get("window"))
+                    f["window"] = False
+            s.setdefault("view_calls", []).append(("close_windows", [t["name"] for t in ts] if a.get("guids") else "all"))
+            return self._ok(closed=n, tracks=len(ts))
+        return error("bad_args", a["what"])
 
     def _op_set_fx_mix(self, a):
         t = self._t(a["guid"])

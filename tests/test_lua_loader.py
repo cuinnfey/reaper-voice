@@ -52,16 +52,16 @@ def rig(tmp_path):
 
 def test_loader_runs_the_core_and_reports_itself(rig):
     br = rig.version()
-    assert br["version"] == "0.7.0-device" and br["loader"]["loader"] == "1" and br["loader"]["reloads"] == 1
+    assert br["version"] == "0.8.0-batch3a" and br["loader"]["loader"] == "1" and br["loader"]["reloads"] == 1
     assert (rig.spool / "heartbeat").exists()
     assert rig.R.action_options == 7                                          # restart on re-launch + toggle on
-    assert "start 0.7.0-device (loader 1, load 1)" in rig.log()
+    assert "start 0.8.0-batch3a (loader 1, load 1)" in rig.log()
     assert len(rig.R.deferred) == 1                                           # the loop is scheduled
 
 
 def test_new_core_file_is_picked_up_without_a_restart(rig):
-    assert rig.version()["version"] == "0.7.0-device"
-    rig.write_core(BRIDGE_LUA.read_text().replace('"0.7.0-device"', '"9.9.9-test"'))
+    assert rig.version()["version"] == "0.8.0-batch3a"
+    rig.write_core(BRIDGE_LUA.read_text().replace('"0.8.0-batch3a"', '"9.9.9-test"'))
     br = rig.version()
     assert br["version"] == "9.9.9-test" and br["loader"]["reloads"] == 2
     log = rig.log()
@@ -72,22 +72,22 @@ def test_new_core_file_is_picked_up_without_a_restart(rig):
 
 def test_bad_new_file_keeps_the_old_code_and_is_tried_once(rig):
     rig.write_core("this is not lua ((")
-    assert rig.version()["version"] == "0.7.0-device"
+    assert rig.version()["version"] == "0.8.0-batch3a"
     rig.version(), rig.version()
     assert rig.log().count("does not compile") == 1
     rig.write_core("error('top level boom')")
-    assert rig.version()["version"] == "0.7.0-device" and "failed while loading" in rig.log()
+    assert rig.version()["version"] == "0.8.0-batch3a" and "failed while loading" in rig.log()
     rig.write_core("return {}")
     rig.L.tick(True)
     assert "is not a bridge core" in rig.log()
-    rig.write_core(BRIDGE_LUA.read_text().replace('"0.7.0-device"', '"9.9.9-fixed"'))
+    rig.write_core(BRIDGE_LUA.read_text().replace('"0.8.0-batch3a"', '"9.9.9-fixed"'))
     assert rig.version()["version"] == "9.9.9-fixed"                            # a fixed file loads
 
 
 def test_core_missing_at_start_then_installed(tmp_path):
     rig = Rig(tmp_path, with_core=False)
     assert rig.L.tick() is True                                                # nothing to run yet, still looping
-    rig.write_core(BRIDGE_LUA.read_text().replace('"0.7.0-device"', '"1.2.3"'))
+    rig.write_core(BRIDGE_LUA.read_text().replace('"0.8.0-batch3a"', '"1.2.3"'))
     assert rig.version()["version"] == "1.2.3"
 
 
@@ -101,7 +101,7 @@ def test_requests_keep_working_across_a_reload(rig):
         rig.L.tick()
         return json.loads((rig.spool / "out" / f"{rid}.json").read_text())
     assert send("get_tempo")["ok"]
-    rig.write_core(BRIDGE_LUA.read_text().replace('"0.7.0-device"', '"9.9.9-test"'))
+    rig.write_core(BRIDGE_LUA.read_text().replace('"0.8.0-batch3a"', '"9.9.9-test"'))
     rig.L.tick(True)
     r = send("get_state")
     assert r["ok"] and r["result"]["state"]["bridge"]["version"] == "9.9.9-test"

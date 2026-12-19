@@ -1,8 +1,10 @@
 """Regex grammar for the commands that need no LLM. Input is normalized text (stt.normalize). Target < 5 ms."""
 from __future__ import annotations
 
+import functools
 import re
 
+from ..matching import params as _params
 from ..matching.filters import spoken_kind, words_regex
 from ..matching.fx import spoken_numbers
 from ..matching.words import cfg
@@ -66,7 +68,7 @@ _FILT_OFF = re.compile(rf"^(?:(?:remove|delete|disable|kill|bypass|get rid of|ta
                        rf"|(?:turn|switch)\s+(?:the\s+|my\s+)?{_fw('g')}\s+off)\s+{_FON}\s+{_T}(?P<t>.+)$")
 _FILT_ADD = re.compile(rf"^(?:add|put|insert|create|drastic)\s+(?:a\s+|an\s+|the\s+)?{_FW}(?:\s+at\s+(?P<h1>\d+(?:\.\d+)?)\s*hz)?\s+{_FON}\s+{_T}(?P<t>.+?)(?:\s+at\s+(?P<h2>\d+(?:\.\d+)?)\s*hz)?$")
 _FILT_MOVE = re.compile(rf"^(?:move|turn|bring|put|push|pull|raise|lower|set|change)\s+(?:the\s+|my\s+)?{_FW}\s+(?P<d>up|down)(?:\s+(?P<s>a bit|a little bit|a little|slightly|a lot))?(?:\s+in frequency)?(?:\s+{_FON}\s+{_T}(?P<t>.+))?$")
-_FILT_SET = re.compile(rf"^(?:set|move|put|bring|change|turn)\s+(?:the\s+|my\s+)?{_FW}\s+to\s+(?P<h>\d+(?:\.\d+)?)\s*(?:hz)?(?:\s+{_FON}\s+{_T}(?P<t>.+))?$")
+_FILT_SET = re.compile(rf"^(?:set|move|put|bring|change|turn)\s+(?:the\s+|my\s+)?{_FW}\s+to\s+(?P<h>\d+(?:\.\d+)?)\s*(?:hz|hertz)?(?:\s+{_FON}\s+{_T}(?P<t>.+))?$")
 _FSTEP = {"a bit": 0.1, "a little bit": 0.1, "a little": 0.1, "slightly": 0.1, "a lot": 0.3, None: 0.1}
 _MIC_MOVED = re.compile(r"^(?:has|have|did)\s+(?:the\s+|a\s+|any\s+)?(.*?)\s*mics?\s+(?:moved|move|shifted)$")
 
@@ -86,6 +88,101 @@ def _filter_intent(t: str) -> Intent | None:
     if m := _FILT_SET.match(t):
         return Intent("set_fx_param", {"track": (m.group("t") or "").strip() or None, "fx": None, "param": m.group("f").removesuffix(" filter"), "value": float(m.group("h")), "unit": "hz"})
     return None
+
+
+# ---------- plugin settings and views (batch 3 part A) ----------
+# The grammar only fires on a phrase from the parameter vocabulary (data/fx_params.toml: generic words, plugin words, band words),
+# so "turn the snare up 3 db" stays a track volume and "turn the threshold up 3 db" is a plugin setting.
+_SIZES = {"a bit": "bit", "a little bit": "bit", "a little": "bit", "slightly": "bit", "a lot": "lot", "much": "lot", "way": "lot"}
+_UP = r"up|higher|more|raise|increase|bigger|longer|faster"
+_DOWN = r"down|lower|less|reduce|decrease|smaller|shorter|slower"
+_UNITS = {"db": "db", "hz": "hz", "khz": "khz", "ms": "ms", "millisecond": "ms", "milliseconds": "ms", "s": "s", "sec": "s", "secs": "s", "seconds": "s", "percent": "percent", "%": "percent", "x": "x"}
+
+
+def _alt(words: list[str]) -> str:
+    return "|".join(re.escape(w).replace(r"\ ", r"\s+") for w in words)
+
+
+@functools.cache
+def _plug() -> dict:
+    p, fx, band = _alt(_params.vocabulary()), _alt(_params.fx_words()), _alt(_params.band_words())
+    size = r"(?P<s>a bit|a little bit|a little|slightly|a lot|much|way)"
+    num = r"(?P<n>-?\d+(?:\.\d+)?)(?:\s*(?:to|:)\s*1)?(?:\s*(?P<u>khz|hz|db|milliseconds|millisecond|ms|seconds|secs|sec|percent|%|x|s)\b)?"
+    tail = rf"(?:\s+(?:on|for|in|of|from)\s+{_T}(?P<t>.+))?"
+    th = r"(?:the\s+|my\s+)?"
+    c = re.compile
+    return {
+        "vocab": c(rf"^(?P<p>{p})$"),
+        "move": c(rf"^(?:(?:turn|bring|push|pull|move|raise|lower|bump|nudge|take|put)\s+)?{th}(?P<p>{p})\s+(?P<d>{_UP}|{_DOWN})(?:\s+{size})?(?:\s+(?:by\s+)?{num})?{tail}$"),
+        "move_up": c(rf"^(?:turn|bring|push|pull)\s+(?P<d>up|down)\s+{th}(?P<p>{p})(?:\s+{size})?(?:\s+(?:by\s+)?{num})?{tail}$"),
+        "verb": c(rf"^(?P<d>raise|lower|increase|decrease|reduce|bump)\s+{th}(?P<p>{p})(?:\s+{size})?(?:\s+by\s+{num})?{tail}$"),
+        "more": c(rf"^(?:{size}\s+)?(?P<d>more|less)\s+{th}(?P<p>{p}){tail}$"),
+        "set": c(rf"^(?:(?:set|make|put|change|turn)\s+)?{th}(?P<p>{p})\s+(?:(?:to|at)\s+)?{num}{tail}$"),
+        "shown": c(rf"^(?:set|make|put|change|turn)\s+{th}(?P<p>{p})\s+to\s+(?P<w>[a-z]+){tail}$"),
+        "switch": c(rf"^(?:turn|switch)\s+{th}(?P<p>{p}|{band})\s+(?P<o>on|off){tail}$"),
+        "switch2": c(rf"^(?:turn|switch)\s+(?P<o>on|off)\s+{th}(?P<p>{p}|{band}){tail}$"),
+        "fx_onoff": c(rf"^(?:turn|switch)\s+{th}(?P<w>{fx})\s+(?P<o>on|off){tail}$"),
+        "fx_onoff2": c(rf"^(?:turn|switch)\s+(?P<o>on|off)\s+{th}(?P<w>{fx}){tail}$"),
+        "reset": c(rf"^reset\s+{th}(?P<w>{p}|{fx}){tail}$"),
+        "ab": c(rf"^(?:a b|ab)(?:\s+{th}(?P<w>{fx}))?{tail}$"),
+        "show": c(rf"^(?P<v>show|open|hide|close)\s+{th}(?P<w>{fx})(?:\s+window)?{tail}$"),
+    }
+
+
+_MIXER = re.compile(r"^(?P<v>show|open|bring up|hide|close)\s+(?:the\s+)?mixer$|^(?P<v2>toggle)\s+(?:the\s+)?mixer$")
+_WINDOWS = re.compile(rf"^(?:close|hide)\s+(?:all\s+)?(?:the\s+)?(?:(?:plugin|fx|effects?)\s+)?windows?(?:\s+(?:on|for|of)\s+{_T}(?P<t>.+))?$|^close\s+all\s+(?:the\s+)?(?:plugins|effects|fx)$")
+_CHAIN = re.compile(rf"^(?P<v>show|open|hide|close)\s+(?:the\s+)?fx\s+chain\s+(?:on|for|of)\s+{_T}(?P<t>.+)$")
+
+
+def _amount(m) -> dict:
+    out: dict = {}
+    if m.groupdict().get("n") is not None:
+        out["amount"] = float(m.group("n"))
+        if m.group("u"):
+            out["unit"] = _UNITS[m.group("u")]
+    if m.groupdict().get("s"):
+        out["size"] = _SIZES[m.group("s")]
+    return out
+
+
+def _plugin_intent(t: str) -> Intent | None:
+    t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)
+    if m := _MIXER.match(t):
+        v = m.group("v") or m.group("v2")
+        return Intent("show_view", {"what": "mixer", "state": "toggle" if v == "toggle" else "show" if v in ("show", "open", "bring up") else "hide"})
+    if m := _WINDOWS.match(t):
+        return Intent("show_view", {"what": "fx_windows", "state": "hide", **({"track": m.group("t").strip()} if m.groupdict().get("t") else {})})
+    if m := _CHAIN.match(t):
+        return Intent("show_view", {"what": "fx_chain", "state": "show" if m.group("v") in ("show", "open") else "hide", "track": m.group("t").strip()})
+    g = _plug()
+    where = lambda m: {"track": m.group("t").strip()} if m.groupdict().get("t") else {}          # noqa: E731
+    for name in ("move", "move_up", "verb", "more"):
+        if m := g[name].match(t):
+            d = m.group("d")
+            verb = "up" if d in ("up", "raise", "increase", "bump", "more") or re.fullmatch(_UP, d) else "down"
+            return Intent("plugin_setting", {"param": " ".join(m.group("p").split()), "verb": verb, **_amount(m), **where(m)})
+    if m := g["set"].match(t):
+        return Intent("plugin_setting", {"param": " ".join(m.group("p").split()), "verb": "set", **_amount(m), **where(m)})
+    if m := g["shown"].match(t):
+        return Intent("plugin_setting", {"param": " ".join(m.group("p").split()), "verb": "set", "display": m.group("w"), **where(m)})
+    for name in ("switch", "switch2"):
+        if m := g[name].match(t):
+            return Intent("plugin_setting", {"param": " ".join(m.group("p").split()), "verb": m.group("o"), **where(m)})
+    for name in ("fx_onoff", "fx_onoff2"):
+        if m := g[name].match(t):
+            return Intent("plugin_setting", {"fx": " ".join(m.group("w").split()), "verb": m.group("o"), **where(m)})
+    if m := g["reset"].match(t):
+        w = " ".join(m.group("w").split())
+        return Intent("plugin_setting", {("param" if g["vocab"].match(w) else "fx"): w, "verb": "reset", **where(m)})
+    if m := g["ab"].match(t):
+        trk = m.group("t").strip() if m.group("t") else None
+        return Intent("browse_presets", {"action": "ab", **({"fx": m.group("w")} if m.group("w") else {}), **({"track": trk} if trk else {})})
+    if m := g["show"].match(t):
+        return Intent("plugin_setting", {"fx": " ".join(m.group("w").split()), "verb": "show" if m.group("v") in ("show", "open") else "hide", **where(m)})
+    return None
+
+
+_plug()                  # compile the grammar at import: a first spoken command must not pay for it
 
 
 def route(text: str) -> Intent | None:
@@ -117,6 +214,8 @@ def route(text: str) -> Intent | None:
         return Intent("set_metronome", {"state": m.group(1) or m.group(2)})
     if _METRO_TOGGLE.match(t):
         return Intent("set_metronome", {"state": "toggle"})
+    if intent := _plugin_intent(t):
+        return intent
     if m := _AUTO_VOL.match(t):
         who = (m.group(1) or m.group(4) or "").strip()
         if who:

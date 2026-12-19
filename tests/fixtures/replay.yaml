@@ -403,6 +403,196 @@ cases:
   - {say: set the high pass to 100 hertz on junk, expect: {status: ok, params: {junk: {H-EQ Stereo: {HP Freq: 100.0}}}}}
   - {say: move the high pass up a bit, expect: {status: ok, params: {junk: {H-EQ Stereo: {HP Freq: 110.0}}}}}
 
+# ---- batch 3 part A: one verb set for every plugin setting, and the views ----
+- id: p01
+  src: reported
+  was: ok
+  setup: {kick in: [H-EQ Stereo], kick out: [H-EQ Stereo]}
+  say: turn the low mid gain up 3 db on the kick tracks
+  expect: {status: ok, tracks: [kick in, kick out], reply_has: LMF Gain on 2 tracks, params: {kick in: {H-EQ Stereo: {LMF Gain: 3.0}}, kick out: {H-EQ Stereo: {LMF Gain: 3.0}}}}
+- id: p02
+  src: reported
+  was: ok
+  note: "'a bit more' repeats the plugin change, 'a bit less' goes back the same amount"
+  setup: {kick in: [H-EQ Stereo]}
+  turns:
+  - {say: turn the low mid gain up 3 db on kick in, expect: {status: ok, params: {kick in: {H-EQ Stereo: {LMF Gain: 3.0}}}}}
+  - {say: a bit more, expect: {status: ok, params: {kick in: {H-EQ Stereo: {LMF Gain: 6.0}}}}}
+  - {say: a bit less, expect: {status: ok, params: {kick in: {H-EQ Stereo: {LMF Gain: 3.0}}}}}
+- id: p03
+  src: reported
+  was: ok
+  setup: {oh l: [H-EQ Stereo]}
+  say: a bit more high mid gain on the oh l
+  expect: {status: ok, params: {oh l: {H-EQ Stereo: {HMF Gain: 1.0}}}}
+- id: p04
+  src: reported
+  was: ok
+  note: "the H-EQ output is two parameters, left and right: both move, one reply"
+  setup: {room: [H-EQ Stereo]}
+  say: set the output to minus 3 db on room
+  expect: {status: ok, reply_has: "Output on room: 0.00 dB to -3.00 dB", params: {room: {H-EQ Stereo: {Output Left: -3.0, Output Right: -3.0}}}}
+- id: p05
+  src: reported
+  was: ok
+  setup: {room: [H-EQ Stereo]}
+  say: turn the analyzer off on room
+  expect: {status: ok, params: {room: {H-EQ Stereo: {Analyzer On/Off: 0}}}}
+- id: p06
+  src: reported
+  was: ok
+  note: reset goes back to the table default
+  setup: {kick in: [H-EQ Stereo]}
+  turns:
+  - {say: turn the low mid gain up 3 db on kick in, expect: {status: ok}}
+  - {say: reset the low mid gain on kick in, expect: {status: ok, params: {kick in: {H-EQ Stereo: {LMF Gain: 0.0}}}}}
+- id: p07
+  src: reported
+  was: ok
+  note: "'the compressor' is a plugin, not a track: every track that has one"
+  setup: {sn bot: [ReaComp]}
+  say: turn the threshold up a bit on the compressor
+  expect: {status: ok, reply_has: "Thresh on sn bot", params: {sn bot: {ReaComp: {Thresh: -19.0}}}}
+- id: p08
+  src: reported
+  was: ok
+  note: "no threshold on an EQ: say so, never move something else"
+  setup: {kick in: [H-EQ Stereo]}
+  say: threshold up 3 db on kick in
+  expect: {status: failed, reply_has: no threshold setting, reply_not: volume}
+- id: p09
+  src: reported
+  was: ok
+  note: a track name is not a plugin setting, so this stays a volume move
+  setup: {sn bot: [ReaComp]}
+  say: turn the snare up 3 db
+  expect: {status: ok, reply_has: Volume, reply_not: Thresh}
+- id: p10
+  src: reported
+  was: ok
+  note: more compression = the threshold goes down
+  setup: {sn bot: [ReaComp]}
+  say: more compression on sn bot
+  expect: {status: ok, params: {sn bot: {ReaComp: {Thresh: -22.0}}}}
+- id: p11
+  src: reported
+  was: ok
+  note: a gain move over 6 dB asks one yes
+  setup: {room: [H-EQ Stereo]}
+  turns:
+  - {say: set the output to minus 12 db on room, expect: {status: asked, params: {room: {H-EQ Stereo: {Output Left: 0.0}}}}}
+  - {say: "yes", expect: {status: ok, params: {room: {H-EQ Stereo: {Output Left: -12.0, Output Right: -12.0}}}}}
+- id: p12
+  src: reported
+  was: ok
+  setup: {sn bot: [ReaComp]}
+  say: set the ratio to 8 on sn bot
+  expect: {status: ok, params: {sn bot: {ReaComp: {Ratio: 8.0}}}}
+- id: p13
+  src: reported
+  was: ok
+  setup: {sn bot: [ReaComp]}
+  turns:
+  - {say: attack 25 ms on sn bot, expect: {status: ok, params: {sn bot: {ReaComp: {Attack: 25.0}}}}}
+  - {say: release up a lot on sn bot, expect: {status: ok, params: {sn bot: {ReaComp: {Release: 250.0}}}}}
+- id: p14
+  src: reported
+  was: ok
+  note: "nothing touched yet and no track named: ask, do not guess"
+  say: set the threshold to minus 18
+  expect: {status: asked, reply_has: Which track}
+- id: p15
+  src: reported
+  was: ok
+  note: a track without the plugin is named, the others still change
+  setup: {kick in: [H-EQ Stereo]}
+  say: turn the output up 1 db on the kick tracks
+  expect: {status: ok, reply_has: kick out has no, params: {kick in: {H-EQ Stereo: {Output Left: 1.0, Output Right: 1.0}}}}
+- id: p16
+  src: reported
+  was: ok
+  note: the model route, same tool
+  setup: {sn bot: [ReaComp]}
+  say: raise the ratio by two on the compressor on sn bot
+  call: {tool: plugin_setting, args: {track: sn bot, fx: compressor, param: ratio, verb: up, amount: 2}}
+  expect: {status: ok, params: {sn bot: {ReaComp: {Ratio: 6.0}}}}
+- id: p17
+  src: reported
+  was: ok
+  note: a list setting by its shown word
+  setup: {oh l: [H-EQ Stereo]}
+  say: make the high shelf a bell on the oh l
+  call: {tool: plugin_setting, args: {track: oh l, param: high shelf shape, verb: set, display: bell}}
+  expect: {status: ok, reply_has: Bell, params: {oh l: {H-EQ Stereo: {HF Shape: 1.0}}}}
+- id: p18
+  src: reported
+  was: ok
+  setup: {sn bot: [ReaComp]}
+  turns:
+  - {say: turn the compressor off on sn bot, expect: {status: ok, reply_has: bypassed}}
+  - {say: turn the compressor on on sn bot, expect: {status: ok, reply_has: is on}}
+- id: p19
+  src: reported
+  was: ok
+  setup: {oh l: [H-EQ Stereo]}
+  say: turn the low mid off on the oh l
+  expect: {status: ok, params: {oh l: {H-EQ Stereo: {LMF On/Off: 0}}}}
+- id: p20
+  src: reported
+  was: ok
+  note: khz is converted to the plugin's Hz
+  setup: {oh l: [H-EQ Stereo]}
+  say: set the low mid frequency to 1.5 khz on the oh l
+  expect: {status: ok, params: {oh l: {H-EQ Stereo: {LMF Freq: 1500.0}}}}
+- id: v01
+  src: reported
+  was: ok
+  note: the mixer is read first, so "show" twice is not a hide
+  turns:
+  - {say: show the mixer, expect: {status: ok, reply_has: is open}}
+  - {say: show the mixer, expect: {status: ok, reply_has: already open}}
+  - {say: hide the mixer, expect: {status: ok, reply_has: closed}}
+  - {say: hide the mixer, expect: {status: ok, reply_has: already closed}}
+- id: v02
+  src: reported
+  was: ok
+  setup: {kick in: [H-EQ Stereo]}
+  turns:
+  - {say: show the eq on kick in, expect: {status: ok, reply_has: window on kick in is open}}
+  - {say: show the eq on kick in, expect: {status: ok, reply_has: already open}}
+  - {say: close the eq window on kick in, expect: {status: ok, reply_has: is closed}}
+  - {say: close the eq window on kick in, expect: {status: ok, reply_has: already closed}}
+- id: v03
+  src: reported
+  was: ok
+  setup: {kick in: [H-EQ Stereo], kick out: [H-EQ Stereo]}
+  turns:
+  - {say: show the eq on the kick tracks, expect: {status: ok, reply_has: windows open on 2 tracks}}
+  - {say: close all plugin windows, expect: {status: ok, reply_has: Closed 2 plugin windows}}
+  - {say: close all plugin windows, expect: {status: ok, reply_has: No plugin windows are open}}
+- id: v04
+  src: reported
+  was: ok
+  note: closing the windows of one track leaves the others
+  setup: {kick in: [H-EQ Stereo], kick out: [H-EQ Stereo]}
+  turns:
+  - {say: show the eq on the kick tracks, expect: {status: ok}}
+  - {say: close the windows on kick in, expect: {status: ok, reply_has: Closed 1 plugin window on kick in}}
+  - {say: close all plugin windows, expect: {status: ok, reply_has: Closed 1 plugin window}}
+- id: v05
+  src: reported
+  was: ok
+  setup: {kick in: [H-EQ Stereo]}
+  turns:
+  - {say: show the fx chain on kick in, expect: {status: ok, reply_has: FX chain open on kick in}}
+  - {say: hide the fx chain on kick in, expect: {status: ok, reply_has: FX chain closed}}
+- id: v06
+  src: reported
+  was: ok
+  note: a track with no plugin is named, nothing opens
+  say: show the eq on kick in
+  expect: {status: failed, reply_has: kick in has no}
+
 model_misses:
 - {say: add heq to the drum tracks, what: "the model made no tool call and said nothing", src: heard}
 - {say: h-eq, what: "model repeated an old 'Which one' reply: the agent kept the whole chat history", fix: "history cleared before every utterance", src: heard}

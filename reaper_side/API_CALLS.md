@@ -49,6 +49,7 @@ The page documents signatures, not behaviour. Notes under a call say what is not
 - `reaper.GetSetMediaTrackInfo_String(...)` boolean retval, string stringNeedBig = reaper.GetSetMediaTrackInfo_String(MediaTrack tr, string parmname, string stringNeedBig, boolean setNewValue)
 - `reaper.GetSetRepeat(...)` integer reaper.GetSetRepeat(integer val)
   - Note: Docs: -1 query, 0 clear, 1 set, >1 toggle. Returns the new value.
+- `reaper.GetMasterTrack(...)` MediaTrack reaper.GetMasterTrack(ReaProject proj)
 - `reaper.GetToggleCommandState(...)` integer reaper.GetToggleCommandState(integer command_id)
 - `reaper.GetTrack(...)` MediaTrack reaper.GetTrack(ReaProject proj, integer trackidx)
 - `reaper.GetTrackGUID(...)` string GUID = reaper.GetTrackGUID(MediaTrack tr)

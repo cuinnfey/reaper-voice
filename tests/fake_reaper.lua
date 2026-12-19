@@ -61,12 +61,12 @@ function F.new(opts)
   local R = { calls = {}, undo = {}, console = {}, ext = {}, deferred = {} }
   local actions = {                    -- id -> name ; names are test data, not claims about REAPER
     [41000] = "Transport: Play", [40668] = "Transport: Stop (DELETE all recorded media)", [40667] = "Transport: Stop (SAVE all recorded media)",
-    [40364] = "Options: Toggle metronome", [40859] = "File: New project tab",
+    [40364] = "Options: Toggle metronome", [40859] = "File: New project tab", [40078] = "View: Toggle mixer visible",
     [42230] = "File: Render project, using the most recent render settings, auto-close render dialog",
     [40406] = "Track: Toggle track volume envelope visible", [40407] = "Track: Toggle track trim envelope visible",
   }
   if opts.no_actions then actions = {} end
-  local toggles = { [40364] = 0 }
+  local toggles = { [40364] = 0, [40078] = 0 }
   local order = {}
   for id in pairs(actions) do order[#order + 1] = id end
   table.sort(order)
@@ -228,7 +228,7 @@ function F.new(opts)
         for i = #tr.items, 1, -1 do if tr.items[i].pos >= (p.rec_start or 0) then table.remove(tr.items, i) end end
       end
       p.items = {}
-    elseif id == 40364 then toggles[id] = 1 - toggles[id]
+    elseif id == 40364 or id == 40078 then toggles[id] = 1 - toggles[id]
     elseif id == 40859 then
       projects[#projects + 1] = new_project("")
       active = #projects

@@ -243,9 +243,9 @@
   assert: [{send: [Keys, Reverb Bus, -12]}]
 - id: 38
   say: turn off the compressor on the keys
-  route: agent
+  route: fast
   setup: [{tool: add_fx, args: {track: Keys, fx_name: reacomp}}]
-  calls: [{tool: fx_enable, args: {track: keys, fx: compressor, enabled: false}}]
+  calls: [{tool: plugin_setting, args: {track: keys, fx: compressor, verb: "off"}}]
   assert: [{fx_enabled: [Keys, ReaComp, false]}]
 - id: 39
   say: loop the chorus
@@ -286,8 +286,8 @@
   say: make the reverb bus 30 percent wet
   route: agent
   setup: [{tool: add_fx, args: {track: Reverb Bus, fx_name: reaverbate}}]
-  calls: [{tool: set_fx_mix, args: {track: reverb bus, fx: reaverbate, wet_percent: 30}}]
-  result: {ok: true, wet_percent: 30}
+  calls: [{tool: plugin_setting, args: {track: reverb bus, fx: reaverbate, param: wet, verb: set, amount: 30}}]
+  result: {ok: true}
 - id: 46
   say: what effects are on the keys
   route: agent
@@ -543,8 +543,8 @@
   calls: [{tool: add_eq_band, args: {track: kick tracks, band_type: highpass}}]
 - id: 94
   say: turn off the reaeq on the drum tracks
-  route: agent
-  calls: [{tool: fx_enable, args: {track: the reaeq on the drum tracks, fx: reaeq, enabled: false}}]
+  route: fast
+  calls: [{tool: plugin_setting, args: {track: drum tracks, fx: reaeq, verb: "off"}}]
 - id: 95
   say: add a low pass filter on all heqs
   route: fast
@@ -557,3 +557,18 @@
   say: move the low pass down a bit
   route: fast
   calls: [{tool: set_fx_param, args: {param: low pass, value: -0.1, mode: relative, unit: percent}}]
+- id: 98
+  say: bring the ratio on the keys compressor up to six
+  route: agent
+  setup: [{tool: add_fx, args: {track: Keys, fx_name: reacomp}}]
+  calls: [{tool: plugin_setting, args: {track: keys, fx: compressor, param: ratio, verb: set, amount: 6}}]
+- id: 99
+  say: take the threshold on the keys compressor down by three db
+  route: agent
+  setup: [{tool: add_fx, args: {track: Keys, fx_name: reacomp}}]
+  calls: [{tool: plugin_setting, args: {track: keys, fx: compressor, param: threshold, verb: down, amount: 3}}]
+- id: 100
+  say: make the high shelf on the keys eq a bell
+  route: agent
+  setup: [{tool: add_fx, args: {track: Keys, fx_name: h-eq}}]
+  calls: [{tool: plugin_setting, args: {track: keys, fx: eq, param: high shelf shape, verb: set, display: bell}}]

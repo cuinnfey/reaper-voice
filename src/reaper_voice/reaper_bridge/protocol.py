@@ -74,6 +74,8 @@ OPS: dict[str, tuple[tuple[str, ...], bool]] = {
     "make_bus": (("sources", "name"), False),
     "preset_step": (("guid", "fx_index", "action"), False),
     "fx_restore": (("guid", "fx_index", "params"), False),
+    "fx_show": (("guid", "fx_index"), False),      # open / close one plugin window (or its chain), only when asked
+    "ui_view": (("what",), False),                 # mixer show|hide|toggle; close every floating FX window
     "render_set": ((), False),
     "render_run": ((), False),
     "probe_fader": ((), False),
@@ -86,7 +88,7 @@ OPS: dict[str, tuple[tuple[str, ...], bool]] = {
 }
 
 # The bridge core version this app was written for. A different version is reported, not guessed at.
-EXPECTED_BRIDGE_VERSION = "0.7.0-device"
+EXPECTED_BRIDGE_VERSION = "0.8.0-batch3a"
 # Oldest core that still answers every op except the newest ones (those answer unknown_op -> bridge_outdated, with the fix).
 MIN_BRIDGE_VERSION = "0.4.0"
 

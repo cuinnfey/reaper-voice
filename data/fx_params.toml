@@ -38,3 +38,175 @@ slope_words = 'slope|order|db/oct'
 # A plugin whose base name matches this regex counts as "an EQ" for "the eq on the kick" even without a table above.
 [eq]
 name_regex = '(?<![a-z])(eq|pro-?q|equali[sz]er)(?![a-z])'
+
+# ---- generic words (verified = false: regexes over live names) ----
+[steps]
+db      = { bit = 1.0,  normal = 2.0,  lot = 5.0 }
+hz      = { bit = 1.10, normal = 1.25, lot = 1.6 }     # multipliers
+ms      = { bit = 1.2,  normal = 1.5,  lot = 2.5 }     # multipliers
+time_s  = { bit = 1.15, normal = 1.4,  lot = 2.0 }     # multipliers
+ratio   = { bit = 0.5,  normal = 1.0,  lot = 3.0 }
+percent = { bit = 5.0,  normal = 10.0, lot = 25.0 }
+q       = { bit = 1.15, normal = 1.4,  lot = 2.0 }     # multipliers
+norm    = { bit = 0.05, normal = 0.10, lot = 0.25 }
+
+[generic.words]
+"threshold"   = { re = 'thresh',                         kind = "db" }
+"ratio"       = { re = 'ratio',                          kind = "ratio" }
+"attack"      = { re = 'attack',                         kind = "ms" }
+"release"     = { re = 'releas',                         kind = "ms" }
+"hold"        = { re = 'hold',                           kind = "ms" }
+"knee"        = { re = 'knee',                           kind = "db" }
+"makeup"      = { re = 'make.?up|output gain|out gain',  kind = "db" }
+"mix"         = { re = '^(wet|mix|dry/?wet)',            kind = "percent" }
+"wet"         = { re = '^(wet|mix|dry/?wet)',            kind = "percent" }
+"dry"         = { re = '^dry',                           kind = "percent" }
+"decay"       = { re = 'decay|reverb time|rt60|^time$',  kind = "time_s" }
+"pre delay"   = { re = 'pre.?delay|initial delay',       kind = "ms" }
+"size"        = { re = 'size|room',                      kind = "percent" }
+"damping"     = { re = 'damp',                           kind = "percent" }
+"width"       = { re = 'width|stereo',                   kind = "percent" }
+"drive"       = { re = 'drive|saturation',               kind = "percent" }
+"output"      = { re = '^out(put)?( level| gain)?$',     kind = "db" }
+"input"       = { re = '^in(put)?( level| gain)?$',      kind = "db" }
+"gain"        = { re = 'gain',                           kind = "db" }
+"frequency"   = { re = 'freq',                           kind = "hz" }
+"q"           = { re = '^q$| q$|bandwidth',              kind = "q" }
+"ceiling"     = { re = 'ceil|out ceiling',               kind = "db" }
+"range"       = { re = 'range',                          kind = "db" }
+"feedback"    = { re = 'feedback',                       kind = "percent" }
+"depth"       = { re = 'depth',                          kind = "percent" }
+"rate"        = { re = 'rate|speed',                     kind = "hz" }
+"delay time"  = { re = 'time|length',                    kind = "ms" }
+# "more compression" = the threshold goes DOWN (invert). A plugin table can map "compression" to its own knob (LA-2A below).
+"compression" = { re = 'thresh',                         kind = "db", invert = true }
+[generic.aliases]   # spoken phrase -> key above
+"thresh" = "threshold"
+"freq" = "frequency"
+"make up" = "makeup"
+"dry wet" = "mix"
+"tail" = "decay"
+"reverb time" = "decay"
+"predelay" = "pre delay"
+"room size" = "size"
+"output level" = "output"
+"out" = "output"
+"bandwidth" = "q"
+"speed" = "rate"
+"recovery" = "release"
+"blend" = "mix"
+
+# ---- H-EQ: VERIFIED live 2026-12-18 (H-EQ Stereo, Waves VST3, read from a track). Mono has the same names minus the second channel. ----
+[plugins."H-EQ"]
+verified = true
+match    = '^h-?eq(?!-light)'
+kind     = "eq"
+bands    = { "low" = "LF", "low shelf" = "LF", "low mid" = "LMF", "mid" = "MF", "high mid" = "HMF", "high" = "HF", "high shelf" = "HF", "high pass" = "HP", "low pass" = "LP" }
+band_params = { freq = "{b} Freq", frequency = "{b} Freq", gain = "{b} Gain", q = "{b} Q", on = "{b} On/Off", shape = "{b} Shape", type = "{b} Type", solo = "{b} Solo" }
+[plugins."H-EQ".params]
+"output"   = { names = ["Output Left", "Output Right"], kind = "db",  default = 0 }
+"input"    = { names = ["Input Left/M", "Input Right/S"], kind = "db", default = 0 }
+"wet"      = { names = ["Wet"], kind = "percent", default = 100 }
+"analyzer" = { names = ["Analyzer On/Off"], kind = "switch" }
+"analog"   = { names = ["Analog Level"], kind = "percent", default = 100 }
+"mode"     = { names = ["Mode"], kind = "enum" }
+"phase"    = { names = ["Phase L", "Phase R"], kind = "enum" }
+"bypass"   = { names = ["Bypass"], index = 0, kind = "switch" }     # two params share this name: use the first
+
+# ---- Provisional tables (verified = false). Regexes only. Fix with a dump. ----
+[plugins."ReaComp"]
+verified = false
+match = '^reacomp'
+[plugins."ReaComp".params]
+"threshold" = { re = '^thresh', kind = "db" }
+"ratio"     = { re = '^ratio', kind = "ratio" }
+"attack"    = { re = '^attack', kind = "ms" }
+"release"   = { re = '^release', kind = "ms" }
+"knee"      = { re = 'knee', kind = "db" }
+"mix"       = { re = '^wet', kind = "db" }        # ReaComp wet and dry are dB knobs
+"pre comp"  = { re = 'pre-?comp', kind = "ms" }
+
+[plugins."Pro-C 2"]
+verified = false
+match = '^pro-?c ?2'
+[plugins."Pro-C 2".params]
+"threshold" = { re = 'threshold', kind = "db" }
+"ratio"     = { re = 'ratio', kind = "ratio" }
+"attack"    = { re = 'attack', kind = "ms" }
+"release"   = { re = 'release', kind = "ms" }
+"knee"      = { re = 'knee', kind = "db" }
+"range"     = { re = 'range', kind = "db" }
+"mix"       = { re = 'dry.?/?wet|mix', kind = "percent" }
+"style"     = { re = 'style', kind = "enum" }
+
+[plugins."Saturn 2"]
+verified = false
+match = '^saturn ?2'
+[plugins."Saturn 2".params]
+"drive" = { re = 'band 1 drive|drive', kind = "percent" }
+"mix"   = { re = '^mix|dry.?/?wet', kind = "percent" }
+"style" = { re = 'band 1 style|style', kind = "enum" }
+"output" = { re = 'output level|^output', kind = "db" }
+
+[plugins."C6"]
+verified = false
+match = '^c6'
+[plugins."C6".params]
+"threshold" = { re = 'thresh', kind = "db" }
+"range"     = { re = 'range', kind = "db" }
+"attack"    = { re = 'attack', kind = "ms" }
+"release"   = { re = 'release', kind = "ms" }
+"frequency" = { re = 'freq', kind = "hz" }
+# C6 has 6 bands: "band 3 threshold" needs the exact names. bands = { "band 1" = "1" } once dumped.
+
+[plugins."RVerb"]
+verified = false
+match = '^rverb'
+[plugins."RVerb".params]
+"decay"     = { re = 'time|decay', kind = "time_s" }
+"pre delay" = { re = 'pre.?delay', kind = "ms" }
+"damping"   = { re = 'damp|hf', kind = "percent" }
+"mix"       = { re = 'wet|mix|dry', kind = "percent" }
+
+[plugins."L2"]
+verified = false
+match = '^l2'
+[plugins."L2".params]
+"threshold" = { re = 'thresh', kind = "db" }
+"ceiling"   = { re = 'ceil', kind = "db" }
+"release"   = { re = 'releas', kind = "ms" }
+
+[plugins."RDeEsser"]
+verified = false
+match = '^rdeesser'
+[plugins."RDeEsser".params]
+"threshold" = { re = 'thresh', kind = "db" }
+"frequency" = { re = 'freq', kind = "hz" }
+"range"     = { re = 'range', kind = "db" }
+
+[plugins."UA 1176"]
+verified = false
+match = '^uad ua 1176'
+[plugins."UA 1176".params]
+"input"   = { re = '^input', kind = "norm" }
+"output"  = { re = '^output', kind = "norm" }
+"attack"  = { re = 'attack', kind = "norm" }
+"release" = { re = 'release', kind = "norm" }
+"ratio"   = { re = 'ratio', kind = "enum" }     # 4 / 8 / 12 / 20 / all: set by step, "ratio 4" means the 4 button
+
+[plugins."LA-2A"]
+verified = false
+match = 'la-?2a|^uad teletronix la-?2'
+[plugins."LA-2A".params]
+"peak reduction" = { re = 'peak|reduction', kind = "norm" }
+"gain"     = { re = '^gain', kind = "norm" }
+"makeup"   = { re = '^gain', kind = "norm" }
+"mode"     = { re = 'comp|limit', kind = "enum" }
+[plugins."LA-2A".words]
+"compression" = "peak reduction"
+"how much"    = "peak reduction"
+
+# Words for "the compressor" / "the eq" in the fast path (on, off, reset, show, hide). Plugin names above count too.
+[fx_words]
+kinds = ["compressor", "comp", "eq", "equalizer", "equaliser", "reverb", "limiter", "gate", "delay", "de esser", "deesser", "saturator",
+         "plugin", "effect", "fx", "heq", "reaeq", "reacomp", "reaverb", "reaverbate", "reagate", "readelay", "reaxcomp", "reafir", "1176", "la 2a", "la2a", "pro q", "pro c", "pro l"]

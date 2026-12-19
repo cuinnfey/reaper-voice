@@ -22,6 +22,7 @@ from .tools_batch1 import Batch1
 from .tools_batch2_audio import Batch2Audio
 from .tools_batch2_edit import Batch2Edit
 from .tools_batch2_session import Batch2Session
+from .tools_batch3_plugin import Batch3A
 
 RECORDING_OK = {"transport_control", "manage_marker", "set_metronome", "get_project_summary", "list_tracks",
                 "record_control", "confirm_pending", "edit_action"}
@@ -52,7 +53,7 @@ def _with_suffix(path: str, n: int) -> str:
     return str(p.with_name(f"{p.stem}_{n}{p.suffix}"))
 
 
-class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
+class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit, Batch3A):
     def __init__(self, client, settings: Settings | None = None, clock: Callable[[], float] = time.monotonic,
                  today: Callable[[], date] = date.today):
         self.client, self.cfg = client, settings or Settings()
@@ -73,6 +74,7 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
         self._touched: list[dict] = []
         self.said = ""                              # the normalised words of the current command (set by main.handle)
         self._init_batch2()
+        self._init_batch3a()
 
     # ---------- plumbing ----------
     def _state(self) -> dict:
@@ -946,7 +948,8 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
                   "make_fx_bus", "make_mono", "browse_presets", "render_audio", "render_setup",
                   "probe_fader", "probe_trim", "probe_panlaw", "probe_actions", "probe_presets",
                   "level_items", "fix_breaths", "find_resonances", "align_doubles", "align_mics", "probe_audio_files",
-                  "edit_midi_velocity", "edit_midi_timing", "quantize_audio")
+                  "edit_midi_velocity", "edit_midi_timing", "quantize_audio",
+                  "plugin_setting", "show_view")
 
     def run(self, tool: str, args: dict) -> dict:
         """Entry used by the router and tests. Logs the call, never raises."""
@@ -1026,6 +1029,12 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit):
             return self._fail("I have nothing to repeat. Say what to change.")
         tool, args = f.last[0], dict(f.last[1])
         k = 1.0 if direction == "more" else -0.5
+        if tool == "plugin_setting":                  # same setting, same words; "less" goes the other way
+            args["track"] = "guid:" + ",".join(f.guids())
+            args["fx"] = f.fx["fx"] if f.fx else args.get("fx")
+            if direction == "less":
+                args["verb"] = "down" if args["verb"] == "up" else "up"
+            return self.run(tool, args)
         if tool == "adjust_volume_db":
             args["delta_db"] = round(args["delta_db"] * k, 3)
             args["targets"] = "guid:" + ",".join(f.guids())

@@ -16,12 +16,13 @@ USER_ONLY = ("confirm_pending", "remove_filter", "apply_fx_copy", "apply_organiz
 
 
 # Tools the code and tests have but the 3B model does not see: get_info covers the three reads, set_loop(enable=False) clears.
-LLM_HIDDEN = USER_ONLY + ("describe_track", "get_tempo", "list_markers", "clear_loop",
+# plugin_setting is the one tool for every plugin setting, so set_fx_param, fx_enable and set_fx_mix stay in the code for the fast path and tests only.
+LLM_HIDDEN = USER_ONLY + ("set_fx_param", "fx_enable", "set_fx_mix", "show_view", "describe_track", "get_tempo", "list_markers", "clear_loop",
                           "probe_fader", "probe_trim", "probe_panlaw", "probe_actions", "probe_presets", "probe_audio_files")
 LLM_TOOLS = tuple(n for n in Toolbox.TOOL_NAMES if n not in LLM_HIDDEN)
 # Batch 1 tools live in their own agent with their own short prompt: with all of them in one list the 3B model
 # picked them for ordinary commands (55% pass). EXTRA_RE decides which agent hears an utterance.
-EXTRA_TOOLS = ("get_info", "where_is_input", "set_send", "fx_enable", "set_fx_mix", "set_loop", "goto", "create_track",
+EXTRA_TOOLS = ("get_info", "where_is_input", "set_send", "set_loop", "goto", "create_track",
                "rename_track", "color_track", "clear_states", "set_track_phase_width", "setup_sidechain")
 # Batch 2 part 1: a third agent with five tools. SESSION_RE is checked first ("make the overheads mono" is a session
 # command, but "send the keys to the reverb bus" is not: a bus word counts only after make/create/add).
@@ -42,9 +43,9 @@ SESSION_RE = re.compile(
     r"^(?!.*\b(?:wet|dry|percent)\b).*?\b(?:(?:make|create|build|set up|add|new)\b.*\b(?:bus|buses|busses|buss)\b|presets?|render\w*|bounce\w*|stems?|mix ?down|"
     r"mono|all widths?|widths? (?:to )?(?:zero|0)|a[ /]b (?:the|it|that|this|compare))\b", re.I)
 EXTRA_RE = re.compile(
-    r"\b(sends?|sidechain\w*|side chain\w*|duck\w*|inputs?|interface|loop\w*|bypass\w*|wet|dry|colou?rs?|paint|phase|polarity|"
+    r"\b(sends?|sidechain\w*|side chain\w*|duck\w*|inputs?|interface|loop\w*|colou?rs?|paint|phase|polarity|"
     r"mono|stereo|width|tempo|bpm|markers?|go to|jump to|bars?|new track|add a track|rename|calls? the|effects are on|"
-    r"what(?:'s| is) on|unsolo|unmute|plugged|turn off the .+ on|turn on the .+ on)\b", re.I)
+    r"what(?:'s| is) on|unsolo|unmute|plugged)\b", re.I)
 
 # Arguments with good defaults that the 3B model is not shown (fewer choices, smaller schema). Code and tests still use them.
 LLM_DROP = {"adjust_volume_db": ("move_automation",), "edit_midi_velocity": ("scope", "mute_instead", "seed"), "edit_midi_timing": ("scope", "seed"),

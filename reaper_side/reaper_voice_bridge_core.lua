@@ -18,7 +18,7 @@
 -- ACTIONS) and an op that needs an unresolved action returns "refused".
 
 local M = {}
-local VERSION = "0.7.0-device"
+local VERSION = "0.8.0-batch3a"
 
 local R = reaper
 
@@ -367,6 +367,7 @@ local ACTIONS = {
                   fallback = { 42230 }, must = "auto-close" },
   trim_env_toggle = { names = { "track: toggle track trim envelope visible" },      -- id 42020 on REAPER 7.58 (listed live)
                       fallback = { 42020 }, must = "trim envelope" },
+  mixer_toggle = { names = { "view: toggle mixer visible" }, fallback = { 40078 }, must = "mixer" },
   vol_env_toggle = { names = { "track: toggle track volume envelope visible" }, fallback = { 40406 }, must = "volume envelope" },
 }
 
@@ -1243,6 +1244,21 @@ function ops.set_fx_param(a)
   if not trs then return err(c, m) end
   local tr = trs[1]
   if a.fx_index < 0 or a.fx_index >= R.TrackFX_GetCount(tr) then return err("not_found", "fx not found") end
+  if type(a.display) == "string" then            -- an enum by its shown text ("bell", "vocal"): scan 0..1, pick the best match
+    local p = find_param(tr, a.fx_index, a.param)
+    if not p then return err("not_found", "param not found") end
+    local want, best, bestscore = a.display:lower(), nil, 0
+    for k = 0, 64 do
+      local txt = display_at(tr, a.fx_index, p, k / 64):lower()
+      local score = (txt == want) and 3 or (txt:sub(1, #want) == want) and 2 or (txt:find(want, 1, true) and 1) or 0
+      if score > bestscore then best, bestscore = k / 64, score end
+    end
+    if not best then return err("not_found", "no setting of " .. tostring(a.param) .. " reads " .. a.display) end
+    R.TrackFX_SetParamNormalized(tr, a.fx_index, p, best)
+    local _, disp = R.TrackFX_GetFormattedParamValue(tr, a.fx_index, p, "")
+    set_touched({ guid = a.guid, fx_index = a.fx_index })
+    return { display = disp or "" }
+  end
   if type(a.value) ~= "number" then return err("bad_args", "set_fx_param: value must be a number") end
   local en_band = tostring(a.param):match("^Enabled%-Band (%d+)$")   -- ReaEQ named config, not a param
   if en_band and reaeq_bands(tr, a.fx_index) then
@@ -2599,6 +2615,57 @@ function ops.fx_restore(a)
   if a.preset_index ~= nil and a.preset_index >= 0 then R.TrackFX_SetPresetByIndex(tr, a.fx_index, a.preset_index) end
   B2.put_params(tr, a.fx_index, a.params)
   return { restored = #a.params }
+end
+
+-- batch 3 part A: views. A window opens only when the owner asks for one (batch adds never call these).
+-- TrackFX_Show flags (ReaScript API): 0 hide chain, 1 show chain, 2 hide floating window, 3 show floating window.
+function ops.fx_show(a)
+  local trs, c, m = resolve_tracks({ a.guid })
+  if not trs then return err(c, m) end
+  local tr = trs[1]
+  if a.fx_index < 0 or a.fx_index >= R.TrackFX_GetCount(tr) then return err("not_found", "fx not found") end
+  local want = a.state ~= "hide"
+  if a.chain then
+    R.TrackFX_Show(tr, a.fx_index, want and 1 or 0)
+    return { open = want, chain = true }
+  end
+  local was = R.TrackFX_GetFloatingWindow(tr, a.fx_index) ~= nil
+  if want ~= was then R.TrackFX_Show(tr, a.fx_index, want and 3 or 2) end
+  return { open = want, was = was, changed = want ~= was }
+end
+
+-- what = "mixer" (state show|hide|toggle: reads the toggle first, so "show" twice is not a hide)
+--        "fx_windows" (closes every floating FX window of the given tracks, or of all tracks and the master)
+function ops.ui_view(a)
+  if a.what == "mixer" then
+    local id, c, m = need_action("mixer_toggle")
+    if not id then return err(c, m) end
+    local st = R.GetToggleCommandState(id)
+    if st < 0 then return err("refused", "could not read whether the mixer is open") end
+    local vis = st == 1
+    local target = vis
+    if a.state == "show" then target = true elseif a.state == "hide" then target = false else target = not vis end
+    if target ~= vis then R.Main_OnCommand(id, 0) end
+    return { visible = target, was = vis, changed = target ~= vis }
+  elseif a.what == "fx_windows" then
+    local trs = {}
+    if type(a.guids) == "table" and #a.guids > 0 then
+      local t, c, m = resolve_tracks(a.guids)
+      if not t then return err(c, m) end
+      trs = t
+    else
+      for i = 0, R.CountTracks(0) - 1 do trs[#trs + 1] = R.GetTrack(0, i) end
+      if R.GetMasterTrack then trs[#trs + 1] = R.GetMasterTrack(0) end
+    end
+    local closed = 0
+    for _, tr in ipairs(trs) do
+      for i = 0, R.TrackFX_GetCount(tr) - 1 do
+        if R.TrackFX_GetFloatingWindow(tr, i) then R.TrackFX_Show(tr, i, 2); closed = closed + 1 end
+      end
+    end
+    return { closed = closed, tracks = #trs }
+  end
+  return err("bad_args", "ui_view: what must be mixer or fx_windows")
 end
 
 -- render ----------------------------------------------------------------------------------------
