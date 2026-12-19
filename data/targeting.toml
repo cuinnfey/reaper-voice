@@ -46,7 +46,7 @@ possessive = true
 # These tools rewrite audio or notes. A folder name ("the kick" = folder KICK) still asks "which one" for them;
 # every other tool takes all of the folder's children.
 folder_asks = ["make_mono", "quantize_audio", "edit_midi_velocity", "edit_midi_timing", "fix_breaths", "level_items",
-               "align_doubles", "align_mics", "find_resonances"]
+               "align_doubles", "align_mics", "find_resonances", "remove"]
 
 [answer]
 # Short spoken answers to "which one?".

@@ -50,6 +50,14 @@ class Batch3A:
         track, fx = self._split_target(track, fx, st)
         if isinstance(track, str) and resolve(track, st["tracks"], self.focus.guids()).status == "none" and self._is_fx(track):
             return self._ps_tracks(None, fx or track, st)          # "on the compressor": the words are a plugin
+        if isinstance(track, str) and resolve(track, st["tracks"], self.focus.guids()).status == "none":
+            ws = track.split()                                  # "the keys compressor": track words, then a plugin word
+            for k in (1, 2, 3):
+                head, tail = " ".join(ws[:-k]), " ".join(ws[-k:])
+                if head and self._is_fx(tail) and resolve(head, st["tracks"], self.focus.guids()).status != "none":
+                    self.trace.append({"split": track, "tracks": head, "fx": tail})
+                    track, fx = head, fx or tail
+                    break
         ts, err = self._targets(track, st)
         return ts, fx, err
 

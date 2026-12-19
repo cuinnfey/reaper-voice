@@ -23,6 +23,7 @@ from .tools_batch2_audio import Batch2Audio
 from .tools_batch2_edit import Batch2Edit
 from .tools_batch2_session import Batch2Session
 from .tools_batch3_plugin import Batch3A
+from .tools_batch3_studio import Batch3B
 
 RECORDING_OK = {"transport_control", "manage_marker", "set_metronome", "get_project_summary", "list_tracks",
                 "record_control", "confirm_pending", "edit_action"}
@@ -53,7 +54,7 @@ def _with_suffix(path: str, n: int) -> str:
     return str(p.with_name(f"{p.stem}_{n}{p.suffix}"))
 
 
-class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit, Batch3A):
+class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit, Batch3A, Batch3B):
     def __init__(self, client, settings: Settings | None = None, clock: Callable[[], float] = time.monotonic,
                  today: Callable[[], date] = date.today):
         self.client, self.cfg = client, settings or Settings()
@@ -287,9 +288,14 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit, Batch3A):
         r = self._w("set_track_pan", {"tracks": [{"guid": t["guid"], "pan": new}]}, f"Voice: pan {t['name']} {new:+g}")
         return self._done(f"{t['name']} pan {new:+g}.", pan=new) if r["ok"] else self._err(r)
 
-    def manage_marker(self, action: Literal["add", "delete", "goto", "rename", "next", "prev"],
-                      name: str | None = None, position: str | None = None) -> dict:
-        """Add, delete, jump to, rename or step between markers. For rename, position is the old marker name."""
+    def manage_marker(self, action: Literal["add", "delete", "goto", "rename", "next", "prev", "region_add", "region_from_selection",
+                                            "region_from_items", "region_from_markers", "region_rename", "region_delete", "region_goto"],
+                      name: str | None = None, position: str | None = None, end: str | None = None) -> dict:
+        """Add, delete, jump to, rename or step between markers, and make, rename, delete or jump to regions. For rename, position is the old name. Regions: "make a region called verse from bar 9 to bar 17" = region_add, name verse, position "bar 9", end "bar 17". "Make a region from the time selection called chorus" = region_from_selection. "Make a region from the selected items" = region_from_items. "Region from marker a to marker b" = region_from_markers, position a, end b. "Rename the region verse to intro" = region_rename, position verse, name intro. "Delete the region verse" = region_delete, name verse. "Go to the region chorus" = region_goto."""
+        if action.startswith("region_"):
+            if action != "region_goto" and (b := self._recording_block("manage_marker", self._state())):
+                return b
+            return self._region(action, name, position, end)
         r = self._w("marker", {"action": action, "name": name, "position": position}, f"Voice: marker {action} {name or ''}".strip())
         return self._done(f"marker {action}" + (f" {name}" if name else "") + ".") if r["ok"] else self._err(r)
 
@@ -949,7 +955,7 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit, Batch3A):
                   "probe_fader", "probe_trim", "probe_panlaw", "probe_actions", "probe_presets",
                   "level_items", "fix_breaths", "find_resonances", "align_doubles", "align_mics", "probe_audio_files",
                   "edit_midi_velocity", "edit_midi_timing", "quantize_audio",
-                  "plugin_setting", "show_view")
+                  "plugin_setting", "show_view", "remove", "set_input", "record_mode", "take_action", "set_tempo", "set_automation_mode")
 
     def run(self, tool: str, args: dict) -> dict:
         """Entry used by the router and tests. Logs the call, never raises."""

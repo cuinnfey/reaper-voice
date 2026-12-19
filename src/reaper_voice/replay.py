@@ -14,7 +14,7 @@ been), so a failure here is our code (targets, plans, replies), never the model.
     expect:  status ok|asked|failed, tracks [spoken names, as a set], fx_on {track: plugin text}, reply_has, reply_not, fx_not_on [tracks],
              fx_list {track: [exact plugin names]}, params {track: {plugin: {param: value}}}
     model_says: what the model claims in words (the reply must still come from the tool results)
-Case-level `setup`: {track: [plugins already on it]}.
+Case-level `setup`: {track: [plugins already on it]}. `mock`: state the mock starts with ({items: [{track, takes?, selected?}], transport, tempo, time_selection...}).
 Case-level: id, src (heard | reported), was (ok | code | model | stt: what went wrong when it happened), note, turns or one turn inline.
 """
 from __future__ import annotations
@@ -108,6 +108,11 @@ def run_case(case: dict) -> tuple[bool, list[str], list[dict]]:
         agent = Scripted(box)
         problems, recs = [], []
         names = dict(zip(spoken_names(m.s["tracks"], m.s["tracks"]), m.s["tracks"]))
+        for k, v in (case.get("mock") or {}).items():              # project state the mock starts with: items (track by spoken name), transport, tempo...
+            if k == "items":
+                v = [{**i, "track": names[i["track"]]["guid"], "guid": i.get("guid", f"{{I{n}}}"), "pos": i.get("pos", 0.0), "len": i.get("len", 10.0)}
+                     for n, i in enumerate(v)]
+            m.s[k] = v
         for who, fxs in (case.get("setup") or {}).items():          # plugins already on tracks before the first command
             for fx in fxs:
                 m.call("add_fx", {"guid": names[who]["guid"], "fx": fx})

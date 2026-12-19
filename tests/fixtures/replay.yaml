@@ -382,7 +382,7 @@ cases:
   setup: {junk: [H-EQ Stereo]}
   turns:
   - {say: put a high pass on junk, expect: {status: ok}}
-  - {say: remove the heq on junk, agent: true, expect: {status: no_tool, reply_has: "I didn't catch a command in: remove the heq on junk", params: {junk: {H-EQ Stereo: {HP On/Off: 1}}}}}
+  - {say: remove the heq on junk, expect: {status: asked, reply_has: Remove H-EQ Stereo from junk, params: {junk: {H-EQ Stereo: {HP On/Off: 1}}}}}
 - id: f10
   src: reported
   was: code
@@ -592,6 +592,339 @@ cases:
   note: a track with no plugin is named, nothing opens
   say: show the eq on kick in
   expect: {status: failed, reply_has: kick in has no}
+
+# ---- batch 3 part B: remove plugin, delete tracks, inputs, record modes, takes, regions, tempo, automation ----
+- id: rp01
+  src: reported
+  was: ok
+  setup: {kick in: [H-EQ Stereo], kick out: [H-EQ Stereo]}
+  turns:
+  - {say: remove the h eq from the kick tracks, expect: {status: asked, reply_has: Remove H-EQ Stereo from kick in, kick out, fx_on: {kick in: H-EQ, kick out: H-EQ}}}
+  - {say: "yes", expect: {status: ok, reply_has: Say undo, fx_not_on: [kick in, kick out]}}
+- id: rp02
+  src: reported
+  was: ok
+  setup: {kick in: [H-EQ Stereo]}
+  turns:
+  - {say: remove the h eq from kick in, expect: {status: asked}}
+  - {say: "no", expect: {status: ok, reply_has: Cancelled, fx_on: {kick in: H-EQ}}}
+- id: rp03
+  src: reported
+  was: ok
+  note: a track without the plugin is named; the others still ask
+  setup: {kick in: [H-EQ Stereo]}
+  say: remove the h eq from the kick tracks
+  expect: {status: asked, reply_has: kick out has no}
+- id: rp04
+  src: reported
+  was: ok
+  say: remove the compressor from the kick tracks
+  expect: {status: failed, reply_has: has no, fx_not_on: [kick in, kick out]}
+- id: rp05
+  src: reported
+  was: ok
+  note: "two EQs match \"the eq\": ask which, remove nothing"
+  setup: {junk: [H-EQ Stereo, ReaEQ]}
+  say: remove the eq from junk
+  expect: {status: asked, reply_has: Which one, fx_list: {junk: [H-EQ Stereo, ReaEQ]}}
+- id: rp06
+  src: reported
+  was: ok
+  note: the last plugin is the one touched last
+  setup: {sn bot: [ReaComp]}
+  turns:
+  - {say: turn the threshold up a bit on sn bot, expect: {status: ok}}
+  - {say: remove the last plugin, expect: {status: asked, reply_has: Remove ReaComp from sn bot}}
+- id: rp07
+  src: reported
+  was: ok
+  setup: {kick in: [H-EQ Stereo]}
+  mock: {transport: recording, recording: {active: true, elapsed: 5.0}}
+  say: remove the h eq from kick in
+  expect: {status: failed, reply_has: Recording is running, fx_on: {kick in: H-EQ}}
+- id: dt01
+  src: reported
+  was: ok
+  turns:
+  - {say: delete the junk track, expect: {status: asked, reply_has: Delete 1 track}}
+  - {say: "yes", expect: {status: ok, reply_has: Say undo}}
+- id: dt02
+  src: reported
+  was: ok
+  turns:
+  - {say: delete the junk track, expect: {status: asked}}
+  - {say: "no", expect: {status: ok, reply_has: Cancelled}}
+  - {say: undo, expect: {status: failed}}
+- id: dt03
+  src: reported
+  was: ok
+  note: a folder parent alone is refused, with the child count
+  say: delete track 1
+  expect: {status: failed, reply_has: is a folder with}
+- id: dt04
+  src: reported
+  was: ok
+  note: named with its tracks, one plan then one yes
+  turns:
+  - {say: delete track 1 and its tracks, expect: {status: asked, reply_has: Delete 52 tracks}}
+  - {say: "yes", expect: {status: ok, reply_has: Deleted}}
+- id: dt05
+  src: reported
+  was: ok
+  say: delete track 99
+  expect: {status: failed, reply_has: could not find}
+- id: dt06
+  src: reported
+  was: ok
+  mock: {transport: recording, recording: {active: true, elapsed: 5.0}}
+  say: delete the junk track
+  expect: {status: failed, reply_has: Recording is running}
+- id: dt07
+  src: reported
+  was: ok
+  note: the high pass words still go to the filter code
+  setup: {junk: [H-EQ Stereo]}
+  say: delete the high pass on junk
+  expect: {status: ok, reply_has: High pass off, reply_not: Delete 1 track}
+- id: in01
+  src: reported
+  was: ok
+  say: put kick in on input 3
+  expect: {status: ok, reply_has: input 3}
+- id: in02
+  src: reported
+  was: ok
+  say: put inputs 5 and 6 on oh l
+  expect: {status: ok, reply_has: inputs 5/6}
+- id: in03
+  src: reported
+  was: ok
+  note: the device list comes from REAPER, not a fixed range
+  say: put kick in on input 99
+  expect: {status: failed, reply_has: The device has 8 inputs}
+- id: in04
+  src: reported
+  was: ok
+  turns:
+  - {say: monitor the junk, expect: {status: ok, reply_has: monitoring on}}
+  - {say: turn monitoring off on the junk, expect: {status: ok, reply_has: monitoring off}}
+- id: in05
+  src: reported
+  was: ok
+  turns:
+  - {say: arm kick in, expect: {status: ok}}
+  - {say: arm kick out, expect: {status: ok}}
+  - {say: monitor everything that is armed, expect: {status: ok, reply_has: kick out}}
+- id: in06
+  src: reported
+  was: ok
+  note: changing the input of an armed track asks first
+  turns:
+  - {say: arm kick in, expect: {status: ok}}
+  - {say: put kick in on input 4, expect: {status: asked, reply_has: is armed}}
+  - {say: "yes", expect: {status: ok, reply_has: input 4}}
+- id: in07
+  src: reported
+  was: ok
+  mock: {transport: recording, recording: {active: true, elapsed: 5.0}}
+  say: put kick in on input 3
+  expect: {status: failed, reply_has: Recording is running}
+- id: rm01
+  src: reported
+  was: ok
+  say: normal record mode
+  expect: {status: ok, reply_has: "Record mode: normal"}
+- id: rm02
+  src: reported
+  was: ok
+  note: punch needs a time selection
+  say: punch in
+  expect: {status: failed, reply_has: time selection}
+- id: rm03
+  src: reported
+  was: ok
+  mock: {time_selection: {start: 0.0, end: 5.0}}
+  say: punch in
+  expect: {status: ok, reply_has: punch in on the time selection}
+- id: rm04
+  src: reported
+  was: ok
+  turns:
+  - {say: turn pre roll on, expect: {status: ok, reply_has: pre-roll on}}
+  - {say: count in off, expect: {status: ok, reply_has: count-in off}}
+- id: rm05
+  src: reported
+  was: ok
+  say: loop record
+  expect: {status: ok, reply_has: loop on}
+- id: rm06
+  src: reported
+  was: ok
+  mock: {transport: recording, recording: {active: true, elapsed: 5.0}}
+  say: loop record
+  expect: {status: failed, reply_has: Stop recording first}
+- id: rm07
+  src: reported
+  was: ok
+  say: punch the selected items
+  expect: {status: ok, reply_has: selected items}
+- id: tk01
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, takes: 3}]}
+  say: next take on kick in
+  expect: {status: ok, reply_has: next take}
+- id: tk02
+  src: reported
+  was: ok
+  say: next take
+  expect: {status: asked, reply_has: No items selected}
+- id: tk03
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, takes: 3}]}
+  turns:
+  - {say: delete this take on kick in, expect: {status: asked, reply_has: Delete the active take on 1 item}}
+  - {say: "yes", expect: {status: ok, reply_has: Deleted the active take}}
+- id: tk04
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in}]}
+  say: next take on kick in
+  expect: {status: failed, reply_has: only one take}
+- id: tk05
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, takes: 2}, {track: kick out, takes: 2}]}
+  turns:
+  - {say: keep only this take on the kick tracks, expect: {status: asked, reply_has: on 2 items}}
+  - {say: "no", expect: {status: ok, reply_has: Cancelled}}
+- id: tk06
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, takes: 3, selected: true}]}
+  say: previous take
+  expect: {status: ok, reply_has: previous take}
+- id: rg01
+  src: reported
+  was: ok
+  say: make a region called verse from bar 9 to bar 17
+  expect: {status: ok, reply_has: Region verse}
+- id: rg02
+  src: reported
+  was: ok
+  note: same name twice asks for another name
+  turns:
+  - {say: make a region called verse from bar 9 to bar 17, expect: {status: ok}}
+  - {say: make a region called verse from bar 20 to bar 25, expect: {status: failed, reply_has: already exists}}
+- id: rg03
+  src: reported
+  was: ok
+  turns:
+  - {say: make a region called verse from bar 9 to bar 17, expect: {status: ok}}
+  - {say: rename the region verse to intro, expect: {status: ok, reply_has: renamed to intro}}
+  - {say: go to the region intro, expect: {status: ok, reply_has: At region intro}}
+  - {say: delete the region intro, expect: {status: ok, reply_has: Deleted region intro}}
+  - {say: delete the region intro, expect: {status: failed, reply_has: could not find}}
+- id: rg04
+  src: reported
+  was: ok
+  mock: {time_selection: {start: 4.0, end: 9.0}}
+  say: make a region from the time selection called chorus
+  expect: {status: ok, reply_has: Region chorus}
+- id: rg05
+  src: reported
+  was: ok
+  say: make a region from the time selection called chorus
+  expect: {status: failed, reply_has: time selection}
+- id: rg06
+  src: reported
+  was: ok
+  mock: {markers: [{name: a, pos: 2.0}, {name: b, pos: 8.0}]}
+  say: make a region from marker a to marker b called mid
+  expect: {status: ok, reply_has: Region mid from 0:02.0 to 0:08.0}
+- id: rg07
+  src: reported
+  was: ok
+  note: a region end before its start is refused
+  say: make a region called odd from bar 17 to bar 9
+  expect: {status: failed, reply_has: end must be after}
+- id: tp01
+  src: reported
+  was: ok
+  say: set the tempo to 124
+  expect: {status: ok, reply_has: Tempo 124 BPM, 4/4}
+- id: tp02
+  src: reported
+  was: ok
+  note: "audio is in the project and the change is over 5 BPM: ask"
+  mock: {items: [{track: kick in}, {track: kick out}]}
+  turns:
+  - {say: set the tempo to 92, expect: {status: asked, reply_has: audio on 2 items stays where it is}}
+  - {say: "yes", expect: {status: ok, reply_has: Tempo 92 BPM}}
+- id: tp03
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in}]}
+  say: set the tempo to 123
+  expect: {status: ok, reply_has: Tempo 123 BPM}
+- id: tp04
+  src: reported
+  was: ok
+  turns:
+  - {say: speed up by 5, expect: {status: ok, reply_has: Tempo 125 BPM}}
+  - {say: slow down by 10, expect: {status: ok, reply_has: Tempo 115 BPM}}
+- id: tp05
+  src: reported
+  was: ok
+  say: 4 4 to 6 8
+  expect: {status: ok, reply_has: 6/8}
+- id: tp06
+  src: reported
+  was: ok
+  say: set the tempo to 500
+  expect: {status: failed, reply_has: between 20 and 400}
+- id: tp07
+  src: reported
+  was: ok
+  say: set the tempo to 140 at bar 17
+  expect: {status: ok, reply_has: from bar 17}
+- id: au01
+  src: reported
+  was: ok
+  say: put the junk in read
+  expect: {status: ok, reply_has: automation read}
+- id: au02
+  src: reported
+  was: ok
+  note: "write overwrites automation: one yes"
+  turns:
+  - {say: put the junk in write, expect: {status: asked, reply_has: overwrites existing automation}}
+  - {say: "yes", expect: {status: ok, reply_has: automation write}}
+- id: au03
+  src: reported
+  was: ok
+  note: write or latch while playing would overwrite at once
+  mock: {transport: playing}
+  say: latch the junk
+  expect: {status: failed, reply_has: Stop playback first}
+- id: au04
+  src: reported
+  was: ok
+  turns:
+  - {say: bypass all automation, expect: {status: ok, reply_has: bypassed}}
+  - {say: automation back to normal, expect: {status: ok, reply_has: back to}}
+- id: au05
+  src: reported
+  was: ok
+  say: automation to trim on the junk
+  expect: {status: ok, reply_has: automation trim}
+- id: au06
+  src: reported
+  was: ok
+  turns:
+  - {say: latch the junk, expect: {status: asked}}
+  - {say: "no", expect: {status: ok, reply_has: Cancelled}}
 
 model_misses:
 - {say: add heq to the drum tracks, what: "the model made no tool call and said nothing", src: heard}

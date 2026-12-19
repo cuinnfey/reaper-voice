@@ -18,7 +18,7 @@
 -- ACTIONS) and an op that needs an unresolved action returns "refused".
 
 local M = {}
-local VERSION = "0.8.0-batch3a"
+local VERSION = "0.9.0-batch3b"
 
 local R = reaper
 
@@ -367,6 +367,19 @@ local ACTIONS = {
                   fallback = { 42230 }, must = "auto-close" },
   trim_env_toggle = { names = { "track: toggle track trim envelope visible" },      -- id 42020 on REAPER 7.58 (listed live)
                       fallback = { 42020 }, must = "trim envelope" },
+  rec_normal = { names = { "record: set record mode to normal" }, fallback = { 40252 }, must = "normal" },
+  rec_punch_time = { names = { "record: set record mode to time selection auto-punch" }, fallback = { 40076 }, must = "auto-punch" },
+  rec_punch_items = { names = { "record: set record mode to selected item auto-punch" }, fallback = { 40253 }, must = "auto-punch" },
+  preroll = { names = { "pre-roll: toggle pre-roll on record" }, fallback = { 41819 }, must = "pre-roll" },
+  countin_on = { names = { "sws/aw: enable count-in before recording" }, fallback = {}, must = "count-in" },
+  countin_off = { names = { "sws/aw: disable count-in before recording" }, fallback = {}, must = "count-in" },
+  takes_lanes = { names = { "options: new recording adds lanes (new lanes play exclusively)" }, fallback = {}, must = "lanes" },
+  takes_layers = { names = { "options: new recording adds media items in layers" }, fallback = {}, must = "layers" },
+  takes_overwrite = { names = { "options: new recording does not add lanes" }, fallback = {}, must = "lanes" },
+  take_next = { names = { "take: switch items to next take" }, fallback = { 40125 }, must = "next take" },
+  take_prev = { names = { "take: switch items to previous take" }, fallback = { 40126 }, must = "previous take" },
+  take_delete = { names = { "take: delete active take from items" }, fallback = { 40129 }, must = "delete active take" },
+  take_crop = { names = { "take: crop to active take in items" }, fallback = { 40131 }, must = "crop to active" },
   mixer_toggle = { names = { "view: toggle mixer visible" }, fallback = { 40078 }, must = "mixer" },
   vol_env_toggle = { names = { "track: toggle track volume envelope visible" }, fallback = { 40406 }, must = "volume envelope" },
 }
@@ -2726,6 +2739,254 @@ function ops.list_actions(a)
   local limit = math.min(tonumber(a.limit) or 60, 200)
   while #out > limit do out[#out] = nil end
   return { actions = out }
+end
+
+------------------------------------------------------------------------------------------
+-- batch 3 part B: remove plugin, delete tracks, inputs, record modes, takes, regions, tempo, automation.
+-- Python asks for every confirm before it calls any of these; the ops themselves only validate and do.
+------------------------------------------------------------------------------------------
+function ops.remove_fx(a)
+  local list = {}
+  for _, it in ipairs(a.items or {}) do
+    local trs, c, m = resolve_tracks({ it.guid })
+    if not trs then return err(c, m) end
+    if it.fx_index < 0 or it.fx_index >= R.TrackFX_GetCount(trs[1]) then return err("not_found", "fx not found") end
+    list[#list + 1] = { tr = trs[1], guid = it.guid, i = it.fx_index }
+  end
+  table.sort(list, function(x, y) if x.guid ~= y.guid then return x.guid < y.guid end return x.i > y.i end)   -- highest index first
+  local n = 0
+  for _, e in ipairs(list) do if R.TrackFX_Delete(e.tr, e.i) then n = n + 1 end end
+  return { removed = n }
+end
+
+-- Deleting a track that closes a folder moves the close to the track before it, so the folder does not swallow later tracks.
+function ops.delete_tracks(a)
+  local trs, c, m = resolve_tracks(a.guids)
+  if not trs then return err(c, m) end
+  local list = {}
+  for _, tr in ipairs(trs) do list[#list + 1] = { tr = tr, n = math.floor(R.GetMediaTrackInfo_Value(tr, "IP_TRACKNUMBER")) } end
+  table.sort(list, function(x, y) return x.n > y.n end)
+  for _, e in ipairs(list) do
+    local depth = math.floor(R.GetMediaTrackInfo_Value(e.tr, "I_FOLDERDEPTH"))
+    local prev = e.n >= 2 and R.GetTrack(0, e.n - 2) or nil
+    if depth < 0 and prev then
+      R.SetMediaTrackInfo_Value(prev, "I_FOLDERDEPTH", math.floor(R.GetMediaTrackInfo_Value(prev, "I_FOLDERDEPTH")) + depth)
+    end
+    R.DeleteTrack(e.tr)
+  end
+  return { deleted = #list }
+end
+
+-- kind: mono | stereo | midi | none. monitor: 0 off, 1 on, 2 auto (tape style). Returns what REAPER now reports.
+function ops.set_input(a)
+  local trs, c, m = resolve_tracks(a.guids)
+  if not trs then return err(c, m) end
+  local v
+  if a.kind == "mono" or a.kind == "stereo" then
+    local ch = math.floor(tonumber(a.channel) or 0)
+    local n = R.GetNumAudioInputs and R.GetNumAudioInputs() or 0
+    local last = ch + (a.kind == "stereo" and 1 or 0)
+    if ch < 1 or (n > 0 and last > n) then return err("bad_args", "The device has " .. n .. " inputs") end
+    v = (ch - 1) | (a.kind == "stereo" and 1024 or 0)
+  elseif a.kind == "midi" then
+    v = 4096 | ((math.floor(tonumber(a.midi_device) or 63) & 63) << 5) | (math.floor(tonumber(a.midi_channel) or 0) & 31)
+  elseif a.kind == "none" then
+    v = -1
+  elseif a.kind ~= nil then
+    return err("bad_args", "set_input: unknown kind " .. tostring(a.kind))
+  end
+  local out = {}
+  for _, tr in ipairs(trs) do
+    if v then R.SetMediaTrackInfo_Value(tr, "I_RECINPUT", v) end
+    if a.monitor ~= nil then R.SetMediaTrackInfo_Value(tr, "I_RECMON", a.monitor) end
+    local info = input_of(tr)
+    info.guid, info.name = R.GetTrackGUID(tr), track_name_of(tr)
+    out[#out + 1] = info
+  end
+  return { device = audio_in_device(), tracks = out }
+end
+
+-- record modes. The toggle state of each "set record mode" action says which one is on.
+local B3B = {}
+B3B.MODES = { { "normal", "rec_normal" }, { "punch_time", "rec_punch_time" }, { "punch_items", "rec_punch_items" } }
+function B3B.read_mode()
+  local mode
+  for _, mk in ipairs(B3B.MODES) do
+    local id = find_action(mk[2])
+    if id and R.GetToggleCommandState(id) == 1 then mode = mk[1] end
+  end
+  local pre = find_action("preroll")
+  return { mode = mode, loop = R.GetSetRepeatEx(0, -1) == 1,
+           pre_roll = pre and (R.GetToggleCommandState(pre) == 1) or nil }
+end
+
+function ops.record_mode(a)
+  if (R.GetPlayState() & 4) ~= 0 then return err("refused", "recording is running") end
+  if a.mode == "normal" or a.mode == "punch_time" or a.mode == "punch_items" then
+    local key = a.mode == "normal" and "rec_normal" or a.mode == "punch_time" and "rec_punch_time" or "rec_punch_items"
+    local id, c, m = need_action(key)
+    if not id then return err(c, m) end
+    if a.mode == "punch_time" then
+      local s, e = R.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
+      if not e or e <= s then return err("refused", "no time selection to punch in") end
+    end
+    R.Main_OnCommand(id, 0)
+  elseif a.mode == "loop" then
+    R.GetSetRepeatEx(0, 1)
+  elseif a.mode ~= nil then
+    return err("bad_args", "record_mode: unknown mode " .. tostring(a.mode))
+  end
+  if a.pre_roll ~= nil then
+    local id, c, m = need_action("preroll")
+    if not id then return err(c, m) end
+    if (R.GetToggleCommandState(id) == 1) ~= a.pre_roll then R.Main_OnCommand(id, 0) end
+  end
+  if a.count_in ~= nil then
+    local id, c, m = need_action(a.count_in and "countin_on" or "countin_off")
+    if not id then return err(c, m) end
+    R.Main_OnCommand(id, 0)
+  end
+  if a.new_takes ~= nil then
+    local key = a.new_takes == "lanes" and "takes_lanes" or a.new_takes == "layers" and "takes_layers" or "takes_overwrite"
+    local id, c, m = need_action(key)
+    if not id then return err(c, m) end
+    R.Main_OnCommand(id, 0)
+  end
+  local r = B3B.read_mode()
+  r.count_in = a.count_in
+  return r
+end
+
+-- takes. Items of the named tracks (guids), else the selected items.
+function B3B.items_for(a)
+  local out = {}
+  if type(a.guids) == "table" and #a.guids > 0 then
+    local trs, c, m = resolve_tracks(a.guids)
+    if not trs then return nil, c, m end
+    for _, tr in ipairs(trs) do
+      for i = 0, R.CountTrackMediaItems(tr) - 1 do out[#out + 1] = R.GetTrackMediaItem(tr, i) end
+    end
+  else
+    out = selected_items()
+  end
+  return out
+end
+
+function ops.take_info(a)
+  local items, c, m = B3B.items_for(a)
+  if not items then return err(c, m) end
+  local most = 0
+  for _, it in ipairs(items) do most = math.max(most, R.CountTakes(it)) end
+  return { items = #items, max_takes = most }
+end
+
+function ops.take_action(a)
+  local key = ({ next = "take_next", previous = "take_prev", delete_active = "take_delete", crop = "take_crop" })[a.action]
+  if not key then return err("bad_args", "take_action: unknown action " .. tostring(a.action)) end
+  local items, c, m = B3B.items_for(a)
+  if not items then return err(c, m) end
+  if #items == 0 then return err("refused", "no items selected") end
+  local id, c2, m2 = need_action(key)
+  if not id then return err(c2, m2) end
+  for i = 0, R.CountMediaItems(0) - 1 do R.SetMediaItemSelected(R.GetMediaItem(0, i), false) end
+  for _, it in ipairs(items) do R.SetMediaItemSelected(it, true) end
+  R.Main_OnCommand(id, 0)
+  return { items = #items }
+end
+
+-- regions. start / end are positions ({bar}, {seconds}, {marker}); old_name renames or finds one.
+function B3B.regions()
+  local out, i = {}, 0
+  while true do
+    local ret, isrgn, pos, rgnend, nm, idx = R.EnumProjectMarkers3(0, i)
+    if not ret or ret == 0 then break end
+    if isrgn then out[#out + 1] = { name = nm or "", pos = pos, rgnend = rgnend, idx = idx } end
+    i = i + 1
+  end
+  return out
+end
+
+function B3B.find_region(name)
+  local want, list = tostring(name or ""):lower(), B3B.regions()
+  for _, e in ipairs(list) do if e.name:lower() == want then return e, list end end
+  for _, e in ipairs(list) do if want ~= "" and e.name:lower():find(want, 1, true) then return e, list end end
+  return nil, list
+end
+
+function ops.region(a)
+  local act = a.action
+  local s, e, c, m
+  if act == "add" or act == "from_markers" then
+    s, c, m = resolve_pos(a.start)
+    if not s then return err(c, m) end
+    e, c, m = resolve_pos(a["end"])
+    if not e then return err(c, m) end
+  elseif act == "from_time_selection" then
+    s, e = R.GetSet_LoopTimeRange2(0, false, false, 0, 0, false)
+    if not e or e <= s then return err("refused", "no time selection") end
+  elseif act == "from_items" then
+    for _, it in ipairs(selected_items()) do
+      local p = R.GetMediaItemInfo_Value(it, "D_POSITION")
+      local q = p + R.GetMediaItemInfo_Value(it, "D_LENGTH")
+      s, e = math.min(s or p, p), math.max(e or q, q)
+    end
+    if not s then return err("refused", "no items selected") end
+  end
+  if s then
+    if e <= s then return err("bad_args", "the region end must be after its start") end
+    local _, list = B3B.find_region("")
+    local idx = R.AddProjectMarker2(0, true, s, e, a.name or ("Region " .. (#list + 1)), -1, 0)
+    if idx < 0 then return err("refused", "REAPER refused to add the region") end
+    return { start = round(s, 3), ["end"] = round(e, 3), regions = #list + 1 }
+  end
+  local r, list = B3B.find_region(act == "rename" and a.old_name or a.name)
+  if not r then return err("not_found", "region not found") end
+  if act == "delete" then
+    R.DeleteProjectMarker(0, r.idx, true)
+    return { regions = #list - 1, name = r.name }
+  elseif act == "goto" then
+    R.SetEditCurPos(r.pos, true, true)
+    return { time = round(r.pos, 3), name = r.name }
+  elseif act == "rename" then
+    if not a.name or a.name == "" then return err("bad_args", "region rename needs a new name") end
+    R.SetProjectMarker3(0, r.idx, true, r.pos, r.rgnend, a.name, 0)
+    return { regions = #list, name = a.name }
+  end
+  return err("bad_args", "region: unknown action " .. tostring(act))
+end
+
+-- tempo and time signature. No position = from the start of the project (a tempo change alone with no marker uses the project tempo).
+function ops.set_tempo(a)
+  local bpm, num, den = a.bpm, a.num, a.den
+  if bpm ~= nil and (type(bpm) ~= "number" or bpm < 20 or bpm > 400) then return err("bad_args", "the tempo must be 20 to 400 BPM") end
+  local pos = 0
+  if a.at ~= nil then
+    local c, m
+    pos, c, m = resolve_pos(a.at)
+    if not pos then return err(c, m) end
+  end
+  if num == nil and den == nil and a.at == nil then
+    if bpm == nil then return err("bad_args", "set_tempo needs a tempo or a time signature") end
+    R.SetCurrentBPM(0, bpm, true)
+  else
+    local n0, d0, b0 = R.TimeMap_GetTimeSigAtTime(0, pos)
+    R.SetTempoTimeSigMarker(0, -1, pos, -1, -1, bpm or b0, num or n0, den or d0, false)
+  end
+  local n1, d1, b1 = R.TimeMap_GetTimeSigAtTime(0, pos)
+  return { bpm = round(b1, 3), num = n1, den = d1, at = round(pos, 3) }
+end
+
+-- mode: 0 trim, 1 read, 2 touch, 3 write, 4 latch. global: the override (-1 none, 6 bypass), or nil for per-track modes.
+function ops.set_automation_mode(a)
+  if a.global ~= nil then
+    R.SetGlobalAutomationOverride(a.global)
+    return { global = a.global }
+  end
+  local trs, c, m = resolve_tracks(a.guids)
+  if not trs then return err(c, m) end
+  if type(a.mode) ~= "number" or a.mode < 0 or a.mode > 4 then return err("bad_args", "set_automation_mode: mode must be 0 to 4") end
+  for _, tr in ipairs(trs) do R.SetTrackAutomationMode(tr, a.mode) end
+  return { changed = #trs, mode = a.mode }
 end
 
 ------------------------------------------------------------------------------------------

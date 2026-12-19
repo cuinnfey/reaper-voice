@@ -149,6 +149,10 @@ class MockReaperClient:
         if op == "list_markers":
             return self._ok(markers=[{"name": m["name"], "pos": m["pos"], "end": m.get("end"), "region": bool(m.get("region")),
                                       "number": m.get("number", i + 1)} for i, m in enumerate(self.s["markers"])])
+        if op == "take_info":
+            gs = a.get("guids")
+            its = [i for i in self.s["items"] if (i["track"] in gs if gs else i.get("selected"))]
+            return self._ok(items=len(its), max_takes=max([i.get("takes", 1) for i in its], default=0))
         if op == "audio_device":
             return self._ok(input=self.s["device"], output=self.s["device"], srate=48000, bsize=512, open=True)
         if op == "input_info":
@@ -550,6 +554,142 @@ class MockReaperClient:
             s.setdefault("view_calls", []).append(("close_windows", [t["name"] for t in ts] if a.get("guids") else "all"))
             return self._ok(closed=n, tracks=len(ts))
         return error("bad_args", a["what"])
+
+    # ---- batch 3 part B ----
+    def _op_remove_fx(self, a):
+        for it in a["items"]:
+            t = self._t(it["guid"])
+            if not t or it["fx_index"] >= len(t["fx"]):
+                return error("not_found", "fx not found")
+        for it in sorted(a["items"], key=lambda x: (x["guid"], -x["fx_index"])):
+            del self._t(it["guid"])["fx"][it["fx_index"]]
+        return self._ok(removed=len(a["items"]))
+
+    def _op_delete_tracks(self, a):
+        ts = [self._t(g) for g in a["guids"]]
+        if None in ts:
+            return error("not_found", "track not found")
+        tr = self.s["tracks"]
+        for t in sorted(ts, key=tr.index, reverse=True):
+            i = tr.index(t)
+            if t["depth"] < 0 and i > 0:
+                tr[i - 1]["depth"] += t["depth"]
+            tr.remove(t)
+        gone = {t["guid"] for t in ts}
+        self.s["items"] = [i for i in self.s["items"] if i["track"] not in gone]
+        return self._ok(deleted=len(ts))
+
+    def _op_set_input(self, a):
+        ts = [self._t(g) for g in a["guids"]]
+        if None in ts:
+            return error("not_found", "track not found")
+        k, n = a.get("kind"), self.s.get("n_inputs", 8)
+        if k in ("mono", "stereo") and (a.get("channel", 0) < 1 or a["channel"] + (k == "stereo") > n):
+            return error("bad_args", f"The device has {n} inputs")
+        for t in ts:
+            if k in ("mono", "stereo"):
+                t["input"] = {**t["input"], "kind": k, "channel": a["channel"]}
+            elif k == "midi":
+                t["input"] = {**t["input"], "kind": "midi", "midi_channel": a.get("midi_channel", 0), "midi_device": a.get("midi_device", 63)}
+            elif k == "none":
+                t["input"] = {**t["input"], "kind": "none"}
+            if a.get("monitor") is not None:
+                t["input"]["monitor"] = a["monitor"]
+        return self._ok(device=self.s["device"], tracks=[{**self._input(t), "guid": t["guid"], "name": t["name"]} for t in ts])
+
+    def _op_record_mode(self, a):
+        s = self.s
+        if s["transport"] == "recording":
+            return error("refused", "recording is running")
+        r = s.setdefault("rec", {"mode": "normal", "pre_roll": False, "count_in": False})
+        if a.get("mode") in ("normal", "punch_time", "punch_items"):
+            if a["mode"] == "punch_time" and not s.get("time_selection") and not s.get("loop_range"):
+                return error("refused", "no time selection to punch in")
+            r["mode"] = a["mode"]
+        elif a.get("mode") == "loop":
+            s["loop"] = True
+        elif a.get("mode") is not None:
+            return error("bad_args", a["mode"])
+        for k in ("pre_roll", "count_in"):
+            if a.get(k) is not None:
+                r[k] = a[k]
+        return self._ok(mode=r["mode"], loop=bool(s.get("loop")), pre_roll=r["pre_roll"], count_in=a.get("count_in"))
+
+    def _op_take_action(self, a):
+        gs = a.get("guids")
+        its = [i for i in self.s["items"] if (i["track"] in gs if gs else i.get("selected"))]
+        if not its:
+            return error("refused", "no items selected")
+        for i in its:
+            n, cur = i.setdefault("takes", 1), i.setdefault("active", 0)
+            if a["action"] == "next":
+                i["active"] = (cur + 1) % n
+            elif a["action"] == "previous":
+                i["active"] = (cur - 1) % n
+            elif a["action"] == "delete_active":
+                i["takes"], i["active"] = max(1, n - 1), 0
+            elif a["action"] == "crop":
+                i["takes"], i["active"] = 1, 0
+            else:
+                return error("bad_args", a["action"])
+        return self._ok(items=len(its))
+
+    def _op_region(self, a):
+        s, m, act = self.s, self.s["markers"], a["action"]
+        rg = lambda n: next((x for x in m if x.get("region") and n and n.lower() in x["name"].lower()), None)   # noqa: E731
+        if act in ("add", "from_markers", "from_time_selection", "from_items"):
+            if act in ("add", "from_markers"):
+                st, en = self._bar_time(a["start"]), self._bar_time(a["end"])
+            elif act == "from_time_selection":
+                ts = s.get("time_selection") or s.get("loop_range")
+                if not ts:
+                    return error("refused", "no time selection")
+                st, en = (ts["start"], ts["end"]) if isinstance(ts, dict) else tuple(ts)
+            else:
+                its = [i for i in s["items"] if i.get("selected")]
+                if not its:
+                    return error("refused", "no items selected")
+                st, en = min(i.get("pos", 0.0) for i in its), max(i.get("pos", 0.0) + i.get("len", 1.0) for i in its)
+            if st is None or en is None:
+                return error("not_found", "no marker or region")
+            if en <= st:
+                return error("bad_args", "the region end must be after its start")
+            m.append({"name": a.get("name") or f"Region {sum(1 for x in m if x.get('region')) + 1}", "pos": st, "end": en, "region": True})
+            s["regions"] = sum(1 for x in m if x.get("region"))
+            return self._ok(start=st, regions=s["regions"], **{"end": en})
+        r = rg(a.get("old_name") if act == "rename" else a.get("name"))
+        if not r:
+            return error("not_found", "region not found")
+        if act == "delete":
+            m.remove(r)
+            s["regions"] = sum(1 for x in m if x.get("region"))
+        elif act == "goto":
+            s["cursor"] = r["pos"]
+        elif act == "rename":
+            r["name"] = a["name"]
+        return self._ok(regions=s["regions"], name=r["name"], time=r["pos"])
+
+    def _op_set_tempo(self, a):
+        tp = self.s["tempo"]
+        if a.get("bpm") is not None and not 20 <= a["bpm"] <= 400:
+            return error("bad_args", "the tempo must be 20 to 400 BPM")
+        if a.get("bpm") is None and a.get("num") is None and a.get("den") is None:
+            return error("bad_args", "set_tempo needs a tempo or a time signature")
+        for k in ("bpm", "num", "den"):
+            if a.get(k) is not None:
+                tp[k] = a[k]
+        return self._ok(bpm=tp["bpm"], num=tp["num"], den=tp["den"], at=0.0)
+
+    def _op_set_automation_mode(self, a):
+        if a.get("global") is not None:
+            self.s["auto_override"] = a["global"]
+            return self._ok(**{"global": a["global"]})
+        ts = [self._t(g) for g in a["guids"]]
+        if None in ts:
+            return error("not_found", "track not found")
+        for t in ts:
+            t["automode"] = a["mode"]
+        return self._ok(changed=len(ts), mode=a["mode"])
 
     def _op_set_fx_mix(self, a):
         t = self._t(a["guid"])

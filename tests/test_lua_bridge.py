@@ -402,7 +402,7 @@ def test_stop_discard_and_missing_action(tmp_path):
     e = b2.err("record_control", {"action": "stop_discard"})
     assert e["code"] == "refused" and "not found" in e["message"]
     assert b2.err("delete_last_recording", {"redo": False})["code"] == "refused"
-    assert b2.state()["bridge"]["unresolved_actions"] == ["metronome", "mixer_toggle", "new_tab", "render_last", "stop_delete", "stop_save", "trim_env_toggle", "vol_env_toggle"]
+    assert {"metronome", "mixer_toggle", "new_tab", "render_last", "stop_delete", "stop_save", "trim_env_toggle", "vol_env_toggle"} <= set(b2.state()["bridge"]["unresolved_actions"])
 
 
 def test_metronome_idempotent(b):

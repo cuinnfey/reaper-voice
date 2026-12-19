@@ -125,6 +125,8 @@ def _plug() -> dict:
         "fx_onoff2": c(rf"^(?:turn|switch)\s+(?P<o>on|off)\s+{th}(?P<w>{fx}){tail}$"),
         "reset": c(rf"^reset\s+{th}(?P<w>{p}|{fx}){tail}$"),
         "ab": c(rf"^(?:a b|ab)(?:\s+{th}(?P<w>{fx}))?{tail}$"),
+        "wet": c(r"^(?:make|set|put|turn)\s+(?:the\s+|my\s+)?(?P<t>.+?)\s+(?P<n>\d+(?:\.\d+)?)\s*(?:percent|%)\s+(?P<p>wet|dry)$"),
+        "to_on": c(rf"^(?:bring|take|move|put|get|set|make|change|turn)\s+{th}(?P<p>{p})\s+(?:on|of|for|in)\s+{_T}(?P<t>.+?)\s+(?:up\s+|down\s+)?to\s+{num}$"),
         "show": c(rf"^(?P<v>show|open|hide|close)\s+{th}(?P<w>{fx})(?:\s+window)?{tail}$"),
     }
 
@@ -138,7 +140,7 @@ def _amount(m) -> dict:
     out: dict = {}
     if m.groupdict().get("n") is not None:
         out["amount"] = float(m.group("n"))
-        if m.group("u"):
+        if m.groupdict().get("u"):
             out["unit"] = _UNITS[m.group("u")]
     if m.groupdict().get("s"):
         out["size"] = _SIZES[m.group("s")]
@@ -161,6 +163,10 @@ def _plugin_intent(t: str) -> Intent | None:
             d = m.group("d")
             verb = "up" if d in ("up", "raise", "increase", "bump", "more") or re.fullmatch(_UP, d) else "down"
             return Intent("plugin_setting", {"param": " ".join(m.group("p").split()), "verb": verb, **_amount(m), **where(m)})
+    for name in ("wet", "to_on"):
+        if m := g[name].match(t):
+            return Intent("plugin_setting", {"param": " ".join(m.group("p").split()), "verb": "set", **_amount(m), **where(m),
+                                             **({"unit": "percent"} if name == "wet" else {})})
     if m := g["set"].match(t):
         return Intent("plugin_setting", {"param": " ".join(m.group("p").split()), "verb": "set", **_amount(m), **where(m)})
     if m := g["shown"].match(t):
@@ -182,6 +188,138 @@ def _plugin_intent(t: str) -> Intent | None:
     return None
 
 
+# ---------- batch 3 part B: remove, inputs, record modes, takes, regions, tempo, automation ----------
+_POS = r"(?:bar\s+)?\d+"
+_RNAME = r"(?:called|named)\s+(?P<n>.+?)"
+_RNAME2 = _RNAME.replace("<n>", "<n2>")
+_NOT_TRACK = re.compile(r"\b(?:region|marker|recording|loop|selection|items?|take|last|that|this|it)\b")
+
+
+def _bar(x: str) -> str:
+    return x if x.startswith("bar") else f"bar {x}"
+
+
+@functools.cache
+def _studio() -> dict:
+    fx = _alt(_params.fx_words())
+    c = re.compile
+    th = r"(?:the\s+|my\s+)?"
+    tr = rf"(?:\s+(?:on|for|in|of|from)\s+{_T}(?P<t>.+))?"
+    return {
+        "rm_fx": c(rf"^(?:remove|delete|take off|take out|get rid of)\s+{th}(?P<w>{fx})\s+(?:from|on|off|off of|in)\s+{_T}(?P<t>.+)$"),
+        "rm_last": c(r"^(?:remove|delete|take off|get rid of)\s+(?:the\s+)?(?:last|that)\s+(?:plugin|effect|fx)$"),
+        "rm_track": c(rf"^(?:delete|remove)\s+{th}(?:track\s+)?(?P<t>.+?)(?P<k>\s+tracks?)?(?P<c>\s+and\s+(?:its|their|the)\s+(?:tracks|children))?$"),
+        "in_on": c(rf"^(?:put|set|route|change)\s+{th}(?P<t>.+?)\s+(?:on|to)\s+input\s+(?P<a>\d+)(?:\s+(?:and|to|through)\s+(?P<b>\d+))?$"),
+        "in_for": c(rf"^(?:put|set|use)\s+inputs?\s+(?P<a>\d+)(?:\s+(?:and|to|through)\s+(?P<b>\d+))?\s+(?:on|for)\s+{_T}(?P<t>.+)$"),
+        "mon": c(rf"^(?P<v>monitor|unmonitor)\s+{th}(?P<t>.+)$"),
+        "mon2": c(rf"^(?:turn|switch)\s+(?:input\s+)?monitoring\s+(?P<o>on|off|auto)\s+(?:on|for)\s+{_T}(?P<t>.+)$|^(?:turn|switch)\s+(?P<o2>on|off)\s+(?:input\s+)?monitoring\s+(?:on|for)\s+{_T}(?P<t2>.+)$"),
+        "rec_normal": c(r"^(?:set\s+)?(?:the\s+)?(?:normal record(?:ing)? mode|record(?:ing)? mode (?:back )?to normal|record(?:ing)? mode normal)$"),
+        "rec_punch": c(r"^(?:turn on |enable |set )?(?:the\s+)?punch(?: in| record(?:ing)?)?(?: on the time selection)?$"),
+        "rec_items": c(r"^(?:punch (?:the )?(?:selected )?items|punch on (?:the )?selected items)$"),
+        "rec_loop": c(r"^(?:loop record(?:ing)?|record in loops|turn on loop record(?:ing)?)$"),
+        "preroll": c(r"^(?:turn\s+)?(?:the\s+)?pre ?roll\s+(?P<o>on|off)$|^(?:turn|switch)\s+(?P<o2>on|off)\s+(?:the\s+)?pre ?roll$"),
+        "countin": c(r"^(?:turn\s+)?(?:the\s+)?count ?in\s+(?P<o>on|off)$|^(?:turn|switch)\s+(?P<o2>on|off)\s+(?:the\s+)?count ?in$|^(?P<o3>enable|disable)\s+(?:the\s+)?count ?in$"),
+        "take_step": c(rf"^(?P<d>next|previous|prev)\s+take{tr}$"),
+        "take_del": c(rf"^delete\s+(?:this|the active|the current)\s+take{tr}$"),
+        "take_crop": c(rf"^keep only\s+(?:this|the active|the current)\s+take{tr}$"),
+        "rg_add1": c(rf"^(?:make|add|create|insert)\s+a\s+region\s+{_RNAME}\s+from\s+(?P<a>{_POS})\s+to\s+(?P<b>{_POS})$"),
+        "rg_add2": c(rf"^(?:make|add|create|insert)\s+a\s+region\s+from\s+(?P<a>{_POS})\s+to\s+(?P<b>{_POS})(?:\s+{_RNAME})?$"),
+        "rg_mk": c(rf"^(?:make|add|create|insert)\s+a\s+region(?:\s+{_RNAME})?\s+from\s+marker\s+(?P<a>.+?)\s+to\s+marker\s+(?P<b>.+?)(?:\s+{_RNAME2})?$"),
+        "rg_sel": c(rf"^(?:make|add|create|insert)\s+a\s+region(?:\s+{_RNAME})?\s+from\s+(?:the\s+)?(?P<k>time selection|selected items|selection)(?:\s+{_RNAME2})?$"),
+        "rg_ren": c(r"^rename\s+(?:the\s+)?region\s+(?P<o>.+?)\s+to\s+(?P<n>.+)$"),
+        "rg_del": c(r"^(?:delete|remove)\s+(?:the\s+)?region\s+(?P<n>.+)$"),
+        "rg_go": c(r"^(?:go to|jump to)\s+(?:the\s+)?region\s+(?P<n>.+)$"),
+        "bpm": c(r"^(?:(?:set|change|make)\s+)?(?:the\s+)?(?:tempo|bpm)\s+(?:to\s+)?(?P<n>\d+(?:\.\d+)?)(?:\s*bpm)?(?:\s+(?:at|from)\s+(?P<at>(?:bar\s+)?\d+))?$"),
+        "bpm_by": c(r"^(?P<d>speed up|slow down)\s+(?:the\s+tempo\s+)?by\s+(?P<n>\d+(?:\.\d+)?)(?:\s*bpm)?$"),
+        "sig": c(r"^(?:(?:set|change|make)\s+(?:the\s+)?time signature\s+to|make it)\s+(?P<a>\d+)[\s/](?P<b>\d+)(?:\s+(?:at|from)\s+(?P<at>(?:bar\s+)?\d+))?$|^(?P<a2>\d+)\s+(?P<b2>\d+)\s+to\s+(?P<a3>\d+)\s+(?P<b3>\d+)(?:\s+(?:at|from)\s+(?P<at2>(?:bar\s+)?\d+))?$"),
+        "auto1": c(rf"^(?:put|set)\s+{th}(?P<t>.+?)\s+(?:in|to|into)\s+(?P<m>read|touch|write|latch|trim)(?:\s+mode)?$"),
+        "auto2": c(rf"^(?P<m>read|touch|write|latch|trim)\s+mode\s+(?:on|for)\s+{_T}(?P<t>.+)$|^automation\s+(?:to|in)\s+(?P<m2>read|touch|write|latch|trim)\s+(?:on|for)\s+{_T}(?P<t2>.+)$"),
+        "auto3": c(rf"^latch\s+{th}(?P<t>.+)$"),
+        "auto_by": c(r"^bypass\s+(?:all\s+)?automation$"),
+        "auto_norm": c(r"^(?:automation\s+back to normal|turn automation back on|no automation override)$"),
+    }
+
+
+def _studio_intent(t: str) -> Intent | None:
+    g = _studio()
+    if m := g["rm_fx"].match(t):
+        return Intent("remove", {"what": "plugin", "track": m.group("t").strip(), "fx": " ".join(m.group("w").split())})
+    if g["rm_last"].match(t):
+        return Intent("remove", {"what": "plugin"})
+    for name in ("in_on", "in_for"):
+        if m := g[name].match(t):
+            a, b = int(m.group("a")), m.group("b")
+            return Intent("set_input", {"track": m.group("t").strip(), "channel": a, "kind": "stereo" if b and int(b) == a + 1 else "mono"})
+    if m := g["mon"].match(t):
+        return Intent("set_input", {"track": m.group("t").strip(), "monitor": "on" if m.group("v") == "monitor" else "off"})
+    if m := g["mon2"].match(t):
+        return Intent("set_input", {"track": (m.group("t") or m.group("t2")).strip(), "monitor": m.group("o") or m.group("o2")})
+    if g["rec_normal"].match(t):
+        return Intent("record_mode", {"mode": "normal"})
+    if g["rec_punch"].match(t):
+        return Intent("record_mode", {"mode": "punch_time"})
+    if g["rec_items"].match(t):
+        return Intent("record_mode", {"mode": "punch_items"})
+    if g["rec_loop"].match(t):
+        return Intent("record_mode", {"mode": "loop"})
+    if m := g["preroll"].match(t):
+        return Intent("record_mode", {"pre_roll": (m.group("o") or m.group("o2")) == "on"})
+    if m := g["countin"].match(t):
+        o = m.group("o") or m.group("o2") or m.group("o3")
+        return Intent("record_mode", {"count_in": o in ("on", "enable")})
+    where = lambda m: {"track": m.group("t").strip()} if m.groupdict().get("t") else {}          # noqa: E731
+    if m := g["take_step"].match(t):
+        return Intent("take_action", {"action": "next" if m.group("d") == "next" else "previous", **where(m)})
+    if m := g["take_del"].match(t):
+        return Intent("take_action", {"action": "delete_active", **where(m)})
+    if m := g["take_crop"].match(t):
+        return Intent("take_action", {"action": "crop", **where(m)})
+    for name in ("rg_add1", "rg_add2"):
+        if m := g[name].match(t):
+            return Intent("manage_marker", {"action": "region_add", "position": _bar(m.group("a")), "end": _bar(m.group("b")), **({"name": m.group("n")} if m.group("n") else {})})
+    if m := g["rg_mk"].match(t):
+        n = m.group("n") or m.group("n2")
+        return Intent("manage_marker", {"action": "region_from_markers", "position": m.group("a"), "end": m.group("b"), **({"name": n} if n else {})})
+    if m := g["rg_sel"].match(t):
+        return Intent("manage_marker", {"action": "region_from_items" if "items" in m.group("k") else "region_from_selection",
+                                             **({"name": m.group("n") or m.group("n2")} if m.group("n") or m.group("n2") else {})})
+    if m := g["rg_ren"].match(t):
+        return Intent("manage_marker", {"action": "region_rename", "position": m.group("o"), "name": m.group("n")})
+    if m := g["rg_del"].match(t):
+        return Intent("manage_marker", {"action": "region_delete", "name": m.group("n")})
+    if m := g["rg_go"].match(t):
+        return Intent("manage_marker", {"action": "region_goto", "name": m.group("n")})
+    if m := g["bpm"].match(t):
+        return Intent("set_tempo", {"bpm": float(m.group("n")), **({"at": _bar(m.group("at"))} if m.group("at") else {})})
+    if m := g["bpm_by"].match(t):
+        return Intent("set_tempo", {"change_by": float(m.group("n")) * (1 if m.group("d") == "speed up" else -1)})
+    if m := g["sig"].match(t):
+        a, b, at = (m.group("a"), m.group("b"), m.group("at")) if m.group("a") else (m.group("a3"), m.group("b3"), m.group("at2"))
+        return Intent("set_tempo", {"time_sig": f"{a}/{b}", **({"at": _bar(at)} if at else {})})
+    if m := g["auto1"].match(t):
+        return Intent("set_automation_mode", {"mode": m.group("m"), "track": m.group("t").strip()})
+    if m := g["auto2"].match(t):
+        return Intent("set_automation_mode", {"mode": m.group("m") or m.group("m2"), "track": (m.group("t") or m.group("t2")).strip()})
+    if m := g["auto3"].match(t):
+        return Intent("set_automation_mode", {"mode": "latch", "track": m.group("t").strip()})
+    if g["auto_by"].match(t):
+        return Intent("set_automation_mode", {"mode": "bypass"})
+    if g["auto_norm"].match(t):
+        return Intent("set_automation_mode", {"mode": "normal"})
+    return None
+
+
+def _delete_tracks_intent(t: str) -> Intent | None:
+    if m := _studio()["rm_track"].match(t):
+        who = m.group("t").strip()
+        if _NOT_TRACK.search(who) or " on " in f" {who} " or not (m.group("k") or t.startswith("delete")):
+            return None
+        who = f"track {who}" if who.isdigit() else who
+        return Intent("remove", {"what": "track", "track": who, **({"and_children": True} if m.group("c") else {})})
+    return None
+
+
+_studio()
 _plug()                  # compile the grammar at import: a first spoken command must not pay for it
 
 
@@ -214,7 +352,7 @@ def route(text: str) -> Intent | None:
         return Intent("set_metronome", {"state": m.group(1) or m.group(2)})
     if _METRO_TOGGLE.match(t):
         return Intent("set_metronome", {"state": "toggle"})
-    if intent := _plugin_intent(t):
+    if intent := _studio_intent(t) or _plugin_intent(t):
         return intent
     if m := _AUTO_VOL.match(t):
         who = (m.group(1) or m.group(4) or "").strip()
@@ -245,6 +383,8 @@ def route(text: str) -> Intent | None:
         return Intent("set_track_phase_width", {"track": m.group(1).strip(), "invert_phase": True})
     if filt := _filter_intent(t):
         return filt
+    if dele := _delete_tracks_intent(t):
+        return dele
     if m := _BYPASS.match(t):
         return Intent("fx_enable", {"track": m.group(3).strip(), "fx": m.group(2).strip(), "enabled": m.group(1) != "bypass"})
     if m := _SIDECHAIN.match(t):

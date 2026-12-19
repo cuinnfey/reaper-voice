@@ -284,9 +284,9 @@
   assert: [{track: Snare Bottom, field: phase, equals: true}]
 - id: 45
   say: make the reverb bus 30 percent wet
-  route: agent
+  route: fast
   setup: [{tool: add_fx, args: {track: Reverb Bus, fx_name: reaverbate}}]
-  calls: [{tool: plugin_setting, args: {track: reverb bus, fx: reaverbate, param: wet, verb: set, amount: 30}}]
+  calls: [{tool: plugin_setting, args: {track: reaverb bus, param: wet, verb: set, amount: 30, unit: percent}}]
   result: {ok: true}
 - id: 46
   say: what effects are on the keys
@@ -559,9 +559,9 @@
   calls: [{tool: set_fx_param, args: {param: low pass, value: -0.1, mode: relative, unit: percent}}]
 - id: 98
   say: bring the ratio on the keys compressor up to six
-  route: agent
+  route: fast
   setup: [{tool: add_fx, args: {track: Keys, fx_name: reacomp}}]
-  calls: [{tool: plugin_setting, args: {track: keys, fx: compressor, param: ratio, verb: set, amount: 6}}]
+  calls: [{tool: plugin_setting, args: {track: keys compressor, param: ratio, verb: set, amount: 6}}]
 - id: 99
   say: take the threshold on the keys compressor down by three db
   route: agent
@@ -572,3 +572,32 @@
   route: agent
   setup: [{tool: add_fx, args: {track: Keys, fx_name: h-eq}}]
   calls: [{tool: plugin_setting, args: {track: keys, fx: eq, param: high shelf shape, verb: set, display: bell}}]
+- id: 101
+  say: switch the keys over to input three
+  route: agent
+  calls: [{tool: set_input, args: {track: keys, channel: 3}}]
+- id: 102
+  say: go back to normal record mode
+  route: agent
+  calls: [{tool: record_mode, args: {mode: normal}}]
+- id: 103
+  say: go to the next take on the keys please
+  route: agent
+  calls: [{tool: take_action, args: {action: next, track: keys}}]
+- id: 104
+  say: make the tempo ninety eight beats per minute
+  route: agent
+  calls: [{tool: set_tempo, args: {bpm: 98}}]
+- id: 105
+  say: the bass should be in touch mode
+  route: agent
+  calls: [{tool: set_automation_mode, args: {mode: touch, track: bass}}]
+- id: 106
+  say: kill the delay on the keys
+  route: agent
+  setup: [{tool: add_fx, args: {track: Keys, fx_name: readelay}}]
+  calls: [{tool: remove, args: {what: plugin, track: keys, fx: delay}}]
+- id: 107
+  say: start a region called bridge at bar 25 and end it at bar 33
+  route: agent
+  calls: [{tool: manage_marker, args: {action: region_add, name: bridge, position: bar 25, end: bar 33}}]

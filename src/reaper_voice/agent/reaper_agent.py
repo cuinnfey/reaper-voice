@@ -6,7 +6,7 @@ import json
 import re
 import urllib.request
 
-from .prompts import SYSTEM, SYSTEM_AUDIO, SYSTEM_EDIT, SYSTEM_EXTRA, SYSTEM_SESSION, project_block
+from .prompts import SYSTEM, SYSTEM_AUDIO, SYSTEM_EDIT, SYSTEM_EXTRA, SYSTEM_SESSION, SYSTEM_STUDIO, project_block
 from .tools import Toolbox
 
 
@@ -31,7 +31,13 @@ SESSION_TOOLS = ("make_fx_bus", "make_mono", "browse_presets", "render_audio", "
 AUDIO_TOOLS = ("level_items", "fix_breaths", "find_resonances", "align_doubles", "align_mics")
 # Batch 2 part 3: a fifth agent for MIDI and drum timing. EDIT_RE is checked first of all.
 EDIT_TOOLS = ("edit_midi_velocity", "edit_midi_timing", "quantize_audio")
-CORE_TOOLS = tuple(n for n in LLM_TOOLS if n not in EXTRA_TOOLS + SESSION_TOOLS + AUDIO_TOOLS + EDIT_TOOLS)
+# Batch 3 part B: a sixth agent for inputs, record modes, takes, tempo and automation. STUDIO_RE is checked right after EDIT_RE.
+STUDIO_TOOLS = ("set_input", "record_mode", "take_action", "set_tempo", "set_automation_mode")
+CORE_TOOLS = tuple(n for n in LLM_TOOLS if n not in EXTRA_TOOLS + SESSION_TOOLS + AUDIO_TOOLS + EDIT_TOOLS + STUDIO_TOOLS)
+STUDIO_RE = re.compile(
+    r"\b(?:(?:put|set|change|move|route|switch)\b.*\binputs?\b|monitor\w*|punch\w*|pre.?roll|count.?in|takes\b|(?:next|previous|prev|this|active|current|other) take\b|comp(?:ing)?\b|automation|"
+    r"(?:latch|touch|write|read|trim) mode|(?:put|set|switch|change|make)\b.*\b(?:in|to) (?:latch|touch|write|read|trim)\b|"
+    r"record mode|loop record\w*|record in loops|(?:set|change|make|speed|slow)\b.*\b(?:tempo|bpm)|time signature|(?:four|three|six|\d) (?:four|eight|\d)\b.*\bto\b)\b", re.I)
 EDIT_RE = re.compile(
     r"\b(quanti[sz]\w*|velocit\w*|humani[sz]\w*|ghost ?notes?|swing\w*|groove|grooves|feel|dilla|neo ?soul|drunk\w*|"
     r"sloppy|tighten|tight(?:er)? drums|on the grid|to the grid|drum hits?|the hits)\b", re.I)
@@ -148,25 +154,28 @@ class VoiceAgent:
 
     NUDGE = "Nothing happened yet. Make the real tool call now."
 
-    def __init__(self, agent, guard: TurnGuard, extra=None, session=None, audio=None, edit=None):
+    def __init__(self, agent, guard: TurnGuard, extra=None, session=None, audio=None, edit=None, studio=None):
         self.agent, self.guard, self.extra, self.session, self.audio, self.edit = agent, guard, extra, session, audio, edit
+        self.studio = studio
 
     def pick(self, text: str):
         if self.edit is not None and EDIT_RE.search(text):
             return self.edit
         if self.audio is not None and AUDIO_RE.search(text):
             return self.audio
+        if self.studio is not None and STUDIO_RE.search(text):
+            return self.studio
         if self.session is not None and SESSION_RE.search(text):
             return self.session
         return self.extra if self.extra is not None and EXTRA_RE.search(text) else self.agent
 
     def __call__(self, text: str):
-        for a in (self.agent, self.extra, self.session, self.audio, self.edit):
+        for a in (self.agent, self.extra, self.session, self.audio, self.edit, self.studio):
             if a is not None and hasattr(a, "messages"):
                 a.messages.clear()          # one utterance, one conversation: what was said before lives in the focus and the pending choice, not in the model's history (the 3B model echoed old "Which one" replies)
         ag = self.pick(text)
         r = ag(text)
-        names = EDIT_TOOLS if ag is self.edit else AUDIO_TOOLS if ag is self.audio else SESSION_TOOLS if ag is self.session else EXTRA_TOOLS if ag is self.extra else CORE_TOOLS
+        names = STUDIO_TOOLS if ag is self.studio else EDIT_TOOLS if ag is self.edit else AUDIO_TOOLS if ag is self.audio else SESSION_TOOLS if ag is self.session else EXTRA_TOOLS if ag is self.extra else CORE_TOOLS
         if self.guard.n == 0 and (not str(r).strip() or any(n in str(r) for n in names)):   # empty reply: the 3B model sometimes says nothing
             r = ag(self.NUDGE)
         return r
@@ -195,4 +204,6 @@ def build_agent(box, settings):
                   system_prompt=SYSTEM_AUDIO + block)
     edit = Agent(model=model, tools=strands_tools(box, guard, EDIT_TOOLS), callback_handler=None, hooks=[guard],
                  system_prompt=SYSTEM_EDIT + block)
-    return VoiceAgent(core, guard, extra, session, audio, edit)
+    studio = Agent(model=model, tools=strands_tools(box, guard, STUDIO_TOOLS), callback_handler=None, hooks=[guard],
+                   system_prompt=SYSTEM_STUDIO + block)
+    return VoiceAgent(core, guard, extra, session, audio, edit, studio)
