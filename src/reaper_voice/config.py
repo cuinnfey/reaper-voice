@@ -63,6 +63,8 @@ class Settings:
     mlx_model: str = "mlx-community/Qwen2.5-3B-Instruct-4bit"   # Hub repo id or a folder; used when llm_backend = "mlx"
     ollama_host: str = "http://localhost:11434"
     llm_keep_alive: str = "30m"
+    llm_backup_model: str = ""           # "" = off. e.g. "qwen2.5:7b-instruct": asked once, only when the main model called no tool or its call failed validation
+    llm_backup_keep_alive: str = "1m"    # how long the backup model stays loaded after it answered (it shares RAM with REAPER)
     whisper_model: str = "mlx-community/whisper-small.en-mlx"
     whisper_language: str = "en"
     sample_rate: int = 16000

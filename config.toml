@@ -13,6 +13,9 @@ mlx_model = "mlx-community/Qwen2.5-3B-Instruct-4bit"
 llm_model = "qwen2.5:3b-instruct"
 ollama_host = "http://localhost:11434"
 llm_keep_alive = "30m"
+# Backup model, off by default: only when the main model calls no tool, ask this one once. Loads on demand, leaves after the keep-alive.
+llm_backup_model = ""
+llm_backup_keep_alive = "1m"
 
 # STT (phase 3). Repos checked on Hugging Face. Others: "mlx-community/whisper-large-v3-turbo" (1.6 GB),
 # "mlx-community/whisper-large-v3-turbo-8bit", "mlx-community/whisper-base.en-mlx".

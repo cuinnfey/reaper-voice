@@ -160,7 +160,8 @@ class VoiceAgent:
 
     NUDGE = "Nothing happened yet. Make the real tool call now."
 
-    def __init__(self, agent, guard: TurnGuard, extra=None, session=None, audio=None, edit=None, studio=None, items=None):
+    def __init__(self, agent, guard: TurnGuard, extra=None, session=None, audio=None, edit=None, studio=None, items=None, box=None, backup=None):
+        self.box, self.backup = box, backup     # backup: callable returning a VoiceAgent on the bigger model (built on first use), or None
         self.agent, self.guard, self.extra, self.session, self.audio, self.edit = agent, guard, extra, session, audio, edit
         self.studio, self.items = studio, items
 
@@ -186,34 +187,35 @@ class VoiceAgent:
         names = ITEMS_TOOLS if ag is self.items else STUDIO_TOOLS if ag is self.studio else EDIT_TOOLS if ag is self.edit else AUDIO_TOOLS if ag is self.audio else SESSION_TOOLS if ag is self.session else EXTRA_TOOLS if ag is self.extra else CORE_TOOLS
         if self.guard.n == 0 and (not str(r).strip() or any(n in str(r) for n in names)):   # empty reply: the 3B model sometimes says nothing
             r = ag(self.NUDGE)
+        if self.backup is not None and self.box is not None and not self.box.run_log:   # nothing ran (no tool call, or a call that failed validation): ask the bigger model once
+            self.backup = self.backup() if callable(self.backup) and not isinstance(self.backup, VoiceAgent) else self.backup
+            r = self.backup(text)
         return r
 
 
-def build_agent(box, settings):
+def _build(box, settings, model, backup=None):
     from strands import Agent
-    if settings.llm_backend == "mlx":
-        from .. import models
-        from .mlx_model import MlxModel
-        model = MlxModel(models.resolve(settings.mlx_model), temperature=0.0)
-    else:
-        from strands.models.ollama import OllamaModel
-        model = OllamaModel(host=settings.ollama_host, model_id=settings.llm_model, keep_alive=settings.llm_keep_alive,
-                            temperature=0.0)
     names = [t["name"] for t in box._state()["tracks"]]
     guard = TurnGuard()
     block = "\n" + project_block({"names": names})
-    core = Agent(model=model, tools=strands_tools(box, guard, CORE_TOOLS), callback_handler=None, hooks=[guard],
-                 system_prompt=SYSTEM + block)
-    extra = Agent(model=model, tools=strands_tools(box, guard, EXTRA_TOOLS), callback_handler=None, hooks=[guard],
-                  system_prompt=SYSTEM_EXTRA + block)
-    session = Agent(model=model, tools=strands_tools(box, guard, SESSION_TOOLS), callback_handler=None, hooks=[guard],
-                    system_prompt=SYSTEM_SESSION + block)
-    audio = Agent(model=model, tools=strands_tools(box, guard, AUDIO_TOOLS), callback_handler=None, hooks=[guard],
-                  system_prompt=SYSTEM_AUDIO + block)
-    edit = Agent(model=model, tools=strands_tools(box, guard, EDIT_TOOLS), callback_handler=None, hooks=[guard],
-                 system_prompt=SYSTEM_EDIT + block)
-    studio = Agent(model=model, tools=strands_tools(box, guard, STUDIO_TOOLS), callback_handler=None, hooks=[guard],
-                   system_prompt=SYSTEM_STUDIO + block)
-    items = Agent(model=model, tools=strands_tools(box, guard, ITEMS_TOOLS), callback_handler=None, hooks=[guard],
-                  system_prompt=SYSTEM_ITEMS + block)
-    return VoiceAgent(core, guard, extra, session, audio, edit, studio, items)
+
+    def mk(tools, prompt):
+        return Agent(model=model, tools=strands_tools(box, guard, tools), callback_handler=None, hooks=[guard], system_prompt=prompt + block)
+    return VoiceAgent(mk(CORE_TOOLS, SYSTEM), guard, mk(EXTRA_TOOLS, SYSTEM_EXTRA), mk(SESSION_TOOLS, SYSTEM_SESSION), mk(AUDIO_TOOLS, SYSTEM_AUDIO),
+                      mk(EDIT_TOOLS, SYSTEM_EDIT), mk(STUDIO_TOOLS, SYSTEM_STUDIO), mk(ITEMS_TOOLS, SYSTEM_ITEMS), box=box, backup=backup)
+
+
+def _ollama_model(settings, model_id, keep_alive):
+    from strands.models.ollama import OllamaModel
+    return OllamaModel(host=settings.ollama_host, model_id=model_id, keep_alive=keep_alive, temperature=0.0)
+
+
+def build_agent(box, settings):
+    if settings.llm_backend == "mlx":
+        from .. import models
+        from .mlx_model import MlxModel
+        return _build(box, settings, MlxModel(models.resolve(settings.mlx_model), temperature=0.0))
+    backup = None
+    if settings.llm_backup_model and settings.llm_backup_model != settings.llm_model:    # off by default; Ollama only (the 7B loads on demand and leaves after llm_backup_keep_alive)
+        backup = lambda: _build(box, settings, _ollama_model(settings, settings.llm_backup_model, settings.llm_backup_keep_alive))  # noqa: E731
+    return _build(box, settings, _ollama_model(settings, settings.llm_model, settings.llm_keep_alive), backup)
