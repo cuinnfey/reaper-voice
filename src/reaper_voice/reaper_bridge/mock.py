@@ -149,6 +149,16 @@ class MockReaperClient:
         if op == "list_markers":
             return self._ok(markers=[{"name": m["name"], "pos": m["pos"], "end": m.get("end"), "region": bool(m.get("region")),
                                       "number": m.get("number", i + 1)} for i, m in enumerate(self.s["markers"])])
+        if op == "master_info":
+            return self._op_master({"action": "read"})
+        if op == "output_info":
+            n = self.s.get("n_outputs", 8)
+            return self._ok(count=n, names=[f"Out {i + 1}" for i in range(n)])
+        if op == "list_templates":
+            return self._ok(project=list(self.s["templates"]), track=list(self.s.get("track_templates", [])))
+        if op == "freeze_status":
+            j = self.s.get("freeze")
+            return self._ok(**({"state": j["state"], "mode": j["mode"], "tracks": j["tracks"], "seconds": 1.0} if j else {"state": "none"}))
         if op == "take_info":
             gs = a.get("guids")
             its = [i for i in self.s["items"] if (i["track"] in gs if gs else i.get("selected"))]
@@ -690,6 +700,108 @@ class MockReaperClient:
         for t in ts:
             t["automode"] = a["mode"]
         return self._ok(changed=len(ts), mode=a["mode"])
+
+    # ---- batch 3 part C ----
+    def _target_items(self, a):
+        gs = a.get("guids")
+        return [i for i in self.s["items"] if (i["track"] in gs if gs else i.get("selected"))]
+
+    def _op_items_edit(self, a):
+        its = self._target_items(a)
+        if not its:
+            return error("refused", "no items selected")
+        changed = locked = 0
+        if a["action"] == "nudge":
+            unit = a.get("unit", "ms")
+            if unit not in ("ms", "seconds", "samples", "beats", "bars"):
+                return error("bad_args", unit)
+            sec = {"ms": 0.001, "seconds": 1.0, "samples": 1 / 48000, "beats": 0.5, "bars": 2.0}[unit] * a["amount"]
+            for i in its:
+                if i.get("locked"):
+                    locked += 1
+                else:
+                    i["pos"] = max(0.0, i.get("pos", 0.0) + sec)
+                    changed += 1
+        elif a["action"] == "fade":
+            for i in its:
+                for k, key in (("fade_in", "fadein"), ("fade_out", "fadeout")):
+                    if a.get(k) is not None:
+                        i[key] = a[k] / 1000
+                changed += 1
+        elif a["action"] == "crossfade":
+            by: dict = {}
+            for i in its:
+                by.setdefault(i["track"], []).append(i)
+            for lst in by.values():
+                lst.sort(key=lambda x: x.get("pos", 0.0))
+                for x, y in zip(lst, lst[1:]):
+                    over = x.get("pos", 0.0) + x.get("len", 1.0) - y.get("pos", 0.0)
+                    if over > 0.0005:
+                        x["fadeout"] = y["fadein"] = over
+                        changed += 1
+            if not changed:
+                return error("refused", "no overlapping items")
+        else:
+            return error("bad_args", a["action"])
+        return self._ok(items=len(its), changed=changed, locked=locked)
+
+    def _op_master(self, a):
+        m = self.s.setdefault("master", {"volume_db": 0.0, "muted": False, "peak_db": None})
+        if a["action"] == "volume":
+            m["volume_db"] = a["db"]
+        elif a["action"] == "mute":
+            m["muted"] = bool(a.get("mute"))
+        elif a["action"] != "read":
+            return error("bad_args", a["action"])
+        return self._ok(**{k: v for k, v in m.items() if v is not None})
+
+    def _op_cue_mix(self, a):
+        srcs = [self._t(g) for g in a["sources"]]
+        if None in srcs:
+            return error("not_found", "track not found")
+        n = self.s.get("n_outputs", 8)
+        if a.get("hw_out") and (a["hw_out"] < 1 or a["hw_out"] * 2 > n):
+            return error("bad_args", f"The device has {n} outputs")
+        bus = _track(a.get("name") or "Cue")
+        bus["main_send"] = False
+        self.s["tracks"].append(bus)
+        for t in srcs:
+            t["sends"].append({"dest": bus["guid"], "db": a.get("level_db", 0.0), "mode": "pre_fader" if a.get("pre_fader", True) else "post"})
+        hw = f"Out {(a['hw_out'] - 1) * 2 + 1} / Out {(a['hw_out'] - 1) * 2 + 2}" if a.get("hw_out") else None
+        return self._ok(guid=bus["guid"], name=bus["name"], sources=len(srcs), pre_fader=a.get("pre_fader", True), **({"hw_out": hw} if hw else {}))
+
+    def _op_template_open(self, a):
+        pool = self.s["templates"] if a["kind"] == "project" else self.s.get("track_templates", [])
+        if a["name"] not in pool:
+            return error("not_found", f"no template called {a['name']}")
+        if a["kind"] == "project":
+            self.s["tabs_opened"] = self.s.get("tabs_opened", 0) + 1
+            return self._ok(tab=True, path=a["name"])
+        for n in range(a.get("_n", 2)):
+            self.s["tracks"].append(_track(f"{a['name']} {n + 1}"))
+        return self._ok(added=2, path=a["name"])
+
+    def _op_project_tab(self, a):
+        ops = [self.s["project"]] + [o["project"] for o in self.others]
+        if len(ops) < 2:
+            return error("refused", "there is only one project open")
+        cur = self.s.get("tab", 1)
+        to = a.get("index") or (cur - 1 if a.get("action") == "prev" else cur + 1)
+        to = (to - 1) % len(ops) + 1 if not a.get("index") else to
+        if to < 1 or to > len(ops):
+            return error("bad_args", f"there are {len(ops)} projects open")
+        self.s["tab"] = to
+        return self._ok(index=to, count=len(ops), path=ops[to - 1]["path"])
+
+    def _op_freeze_start(self, a):
+        if self.s["transport"] != "stopped":
+            return error("refused", "stop the transport first")
+        ts = [self._t(g) for g in a["guids"]]
+        if None in ts:
+            return error("not_found", "track not found")
+        self.s["freeze"] = {"state": "done", "mode": a["mode"], "tracks": len(ts)}
+        self.s.setdefault("freezes", []).append((a["mode"], [t["name"] for t in ts]))
+        return self._ok(started=True, tracks=len(ts), mode=a["mode"])
 
     def _op_set_fx_mix(self, a):
         t = self._t(a["guid"])

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from ..config import load_layered
+from ..config import load_layered_cached
 from .fx import parse_entry, spoken_numbers
 
 SIZES = ("bit", "normal", "lot")
@@ -20,7 +20,7 @@ _SPOKEN_FILTER = ("high pass", "low pass")      # the filter intents own these w
 
 
 def cfg() -> dict:
-    return load_layered("fx_params.toml")
+    return load_layered_cached("fx_params.toml")
 
 
 @dataclass

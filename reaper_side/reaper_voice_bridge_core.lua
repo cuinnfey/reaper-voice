@@ -18,7 +18,7 @@
 -- ACTIONS) and an op that needs an unresolved action returns "refused".
 
 local M = {}
-local VERSION = "0.9.0-batch3b"
+local VERSION = "0.10.0-batch3c"
 
 local R = reaper
 
@@ -380,6 +380,10 @@ local ACTIONS = {
   take_prev = { names = { "take: switch items to previous take" }, fallback = { 40126 }, must = "previous take" },
   take_delete = { names = { "take: delete active take from items" }, fallback = { 40129 }, must = "delete active take" },
   take_crop = { names = { "take: crop to active take in items" }, fallback = { 40131 }, must = "crop to active" },
+  freeze_stereo = { names = { "track: freeze to stereo (render pre-fader, save/remove items and online fx)", "track: freeze to stereo" }, fallback = { 41223 }, must = "freeze to stereo" },
+  freeze_mono = { names = { "track: freeze to mono (render pre-fader, save/remove items and online fx)", "track: freeze to mono" }, fallback = { 40901 }, must = "freeze to mono" },
+  unfreeze = { names = { "track: unfreeze tracks (restore previously saved items and fx)" }, fallback = { 41644 }, must = "unfreeze" },
+  apply_fx = { names = { "item: apply track/take fx to items" }, fallback = { 40209 }, must = "apply track/take fx" },
   mixer_toggle = { names = { "view: toggle mixer visible" }, fallback = { 40078 }, must = "mixer" },
   vol_env_toggle = { names = { "track: toggle track volume envelope visible" }, fallback = { 40406 }, must = "volume envelope" },
 }
@@ -2990,6 +2994,247 @@ function ops.set_automation_mode(a)
 end
 
 ------------------------------------------------------------------------------------------
+-- batch 3 part C: item nudge and fades, master, cue mix, templates and tabs, freeze and print.
+-- Python asks for every confirm first; these ops validate and do.
+------------------------------------------------------------------------------------------
+local B3C = { job = nil, last = nil }
+
+-- Items of the named tracks (guids), else the selected items.
+function B3C.items(a)
+  if type(a.guids) == "table" and #a.guids > 0 then return B3B.items_for(a) end
+  return selected_items()
+end
+
+-- action: nudge (amount signed, unit ms|seconds|samples|beats|bars) | fade (fade_in / fade_out in ms, shape) | crossfade (overlaps on a track).
+-- Locked items (C_LOCK) are skipped and counted.
+function ops.items_edit(a)
+  local items, c, m = B3C.items(a)
+  if not items then return err(c, m) end
+  if #items == 0 then return err("refused", "no items selected") end
+  local moved, locked = 0, 0
+  if a.action == "nudge" then
+    local amount, unit = tonumber(a.amount), a.unit or "ms"
+    if not amount then return err("bad_args", "items_edit: amount must be a number") end
+    local srate = R.GetSetProjectInfo(0, "PROJECT_SRATE", 0, false)
+    if unit == "samples" and (not srate or srate <= 0) then srate = 48000 end
+    for _, it in ipairs(items) do
+      if R.GetMediaItemInfo_Value(it, "C_LOCK") > 0 then
+        locked = locked + 1
+      else
+        local pos = R.GetMediaItemInfo_Value(it, "D_POSITION")
+        local np
+        if unit == "ms" then np = pos + amount / 1000
+        elseif unit == "seconds" then np = pos + amount
+        elseif unit == "samples" then np = pos + amount / srate
+        elseif unit == "beats" or unit == "bars" then
+          local _, _, cml, fullbeats = R.TimeMap2_timeToBeats(0, pos)
+          np = R.TimeMap2_beatsToTime(0, fullbeats + amount * (unit == "bars" and cml or 1))
+        else return err("bad_args", "items_edit: unit must be ms, seconds, samples, beats or bars") end
+        R.SetMediaItemInfo_Value(it, "D_POSITION", math.max(0, np))
+        moved = moved + 1
+      end
+    end
+  elseif a.action == "fade" then
+    for _, it in ipairs(items) do
+      if a.fade_in ~= nil then R.SetMediaItemInfo_Value(it, "D_FADEINLEN", a.fade_in / 1000) end
+      if a.fade_out ~= nil then R.SetMediaItemInfo_Value(it, "D_FADEOUTLEN", a.fade_out / 1000) end
+      if a.shape ~= nil then
+        R.SetMediaItemInfo_Value(it, "C_FADEINSHAPE", a.shape)
+        R.SetMediaItemInfo_Value(it, "C_FADEOUTSHAPE", a.shape)
+      end
+      moved = moved + 1
+    end
+  elseif a.action == "crossfade" then
+    local by = {}
+    for _, it in ipairs(items) do
+      local tr = R.GetMediaItemTrack(it)
+      by[tr] = by[tr] or {}
+      by[tr][#by[tr] + 1] = it
+    end
+    for _, list in pairs(by) do
+      table.sort(list, function(x, y) return R.GetMediaItemInfo_Value(x, "D_POSITION") < R.GetMediaItemInfo_Value(y, "D_POSITION") end)
+      for i = 1, #list - 1 do
+        local x, y = list[i], list[i + 1]
+        local over = R.GetMediaItemInfo_Value(x, "D_POSITION") + R.GetMediaItemInfo_Value(x, "D_LENGTH") - R.GetMediaItemInfo_Value(y, "D_POSITION")
+        if over > 0.0005 then
+          R.SetMediaItemInfo_Value(x, "D_FADEOUTLEN", over)
+          R.SetMediaItemInfo_Value(y, "D_FADEINLEN", over)
+          moved = moved + 1
+        end
+      end
+    end
+    if moved == 0 then return err("refused", "no overlapping items") end
+  else
+    return err("bad_args", "items_edit: unknown action " .. tostring(a.action))
+  end
+  R.UpdateArrange()
+  return { items = #items, changed = moved, locked = locked }
+end
+
+-- master: action read | volume (db) | mute (mute true/false). Meter peak is the hold value since REAPER cleared it.
+function ops.master(a)
+  local tr = R.GetMasterTrack(0)
+  if a.action == "volume" then
+    if type(a.db) ~= "number" then return err("bad_args", "master: db must be a number") end
+    R.SetMediaTrackInfo_Value(tr, "D_VOL", db_to_amp(a.db))
+  elseif a.action == "mute" then
+    R.SetMediaTrackInfo_Value(tr, "B_MUTE", a.mute and 1 or 0)
+  elseif a.action ~= "read" then
+    return err("bad_args", "master: unknown action " .. tostring(a.action))
+  end
+  local peak
+  for ch = 0, 1 do
+    local v = R.Track_GetPeakHoldDB(tr, ch, a.clear == true)       -- dB x 0.01 per the API
+    if v then peak = math.max(peak or -1e9, v / 100) end
+  end
+  if peak and peak <= -150 then peak = nil end
+  return { volume_db = round(amp_to_db(R.GetMediaTrackInfo_Value(tr, "D_VOL")), 2),
+           muted = R.GetMediaTrackInfo_Value(tr, "B_MUTE") > 0, peak_db = peak and round(peak, 2) or nil }
+end
+
+function ops.master_info(_) return ops.master({ action = "read" }) end       -- the same read, as a read op (no undo point)
+
+-- READ: hardware outputs of the open device, for the cue mix plan.
+function ops.output_info(_)
+  local n = R.GetNumAudioOutputs and R.GetNumAudioOutputs() or 0
+  local names = {}
+  for i = 0, math.min(n, 64) - 1 do names[#names + 1] = R.GetOutputChannelName(i) or ("Output " .. (i + 1)) end
+  return { count = n, names = names }
+end
+
+-- cue mix: a new track that does not feed the master, pre-fader sends from the sources, optional hardware output pair.
+function ops.cue_mix(a)
+  local srcs, c, m = resolve_tracks(a.sources or {})
+  if not srcs or #srcs == 0 then return err(c or "bad_args", m or "cue_mix: sources required") end
+  local pair = a.hw_out and math.floor(tonumber(a.hw_out)) or nil
+  if pair then
+    local n = R.GetNumAudioOutputs and R.GetNumAudioOutputs() or 0
+    if pair < 1 or pair * 2 > n then return err("bad_args", "The device has " .. n .. " outputs") end
+  end
+  local at = R.CountTracks(0)
+  R.InsertTrackAtIndex(at, true)
+  local bus = R.GetTrack(0, at)
+  R.GetSetMediaTrackInfo_String(bus, "P_NAME", a.name or "Cue", true)
+  R.SetMediaTrackInfo_Value(bus, "B_MAINSEND", 0)
+  local db = tonumber(a.level_db) or 0
+  local mode = a.pre_fader == false and SEND_MODE.post or SEND_MODE.post_fx          -- post-FX, pre-fader
+  for _, s in ipairs(srcs) do
+    local idx = R.CreateTrackSend(s, bus)
+    R.SetTrackSendInfo_Value(s, 0, idx, "D_VOL", db_to_amp(db))
+    R.SetTrackSendInfo_Value(s, 0, idx, "I_SENDMODE", mode)
+  end
+  local out = nil
+  if pair then
+    local idx = R.CreateTrackSend(bus, nil)
+    R.SetTrackSendInfo_Value(bus, 1, idx, "I_DSTCHAN", (pair - 1) * 2)
+    out = (R.GetOutputChannelName((pair - 1) * 2) or "") .. " / " .. (R.GetOutputChannelName((pair - 1) * 2 + 1) or "")
+  end
+  return { guid = R.GetTrackGUID(bus), name = track_name_of(bus), sources = #srcs, hw_out = out, pre_fader = a.pre_fader ~= false }
+end
+
+-- templates: READ the template folders, then open one. Never replaces the active project: a project template opens in a NEW tab.
+function ops.list_templates(_)
+  local out = { project = {}, track = {} }
+  for kind, sub, ext in (function()
+    local i = 0
+    local spec = { { "project", "ProjectTemplates", "%.rpp$" }, { "track", "TrackTemplates", "%.rtracktemplate$" } }
+    return function() i = i + 1; if spec[i] then return spec[i][1], spec[i][2], spec[i][3] end end
+  end)() do
+    local dir, i = R.GetResourcePath() .. "/" .. sub, 0
+    while i < 500 do
+      local f = R.EnumerateFiles(dir, i)
+      if not f then break end
+      if f:lower():find(ext) then out[kind][#out[kind] + 1] = (f:gsub("%.[^.]+$", "")) end
+      i = i + 1
+    end
+  end
+  return out
+end
+
+function ops.template_open(a)
+  local sub = a.kind == "project" and "ProjectTemplates" or "TrackTemplates"
+  if a.kind ~= "project" and a.kind ~= "track" then return err("bad_args", "template_open: kind must be project or track") end
+  local path = R.GetResourcePath() .. "/" .. sub .. "/" .. tostring(a.name) .. (a.kind == "project" and ".RPP" or ".RTrackTemplate")
+  if not R.file_exists(path) then return err("not_found", "no template called " .. tostring(a.name)) end
+  if a.kind == "project" then
+    local id, c, m = need_action("new_tab")
+    if not id then return err(c, m) end
+    R.Main_OnCommand(id, 0)                        -- an empty new tab: the open cannot replace or prompt about the current project
+    R.Main_openProject("template:" .. path)
+    return { tab = true, path = path }
+  end
+  local before = R.CountTracks(0)
+  R.Main_openProject(path)                         -- a .RTrackTemplate is added to the open project
+  return { added = R.CountTracks(0) - before, path = path }
+end
+
+-- tabs: next | prev | index (1-based). Switching a tab never saves or closes anything.
+function ops.project_tab(a)
+  local list, i = {}, 0
+  while true do
+    local p = R.EnumProjects(i)
+    if not p then break end
+    list[#list + 1] = p
+    i = i + 1
+  end
+  if #list < 2 then return err("refused", "there is only one project open") end
+  local cur = 1
+  local act = R.EnumProjects(-1)
+  for k, p in ipairs(list) do if p == act then cur = k end end
+  local to = a.index and math.floor(a.index) or (a.action == "prev" and (cur - 2) % #list + 1 or cur % #list + 1)
+  if to < 1 or to > #list then return err("bad_args", "there are " .. #list .. " projects open") end
+  R.SelectProjectInstance(list[to])
+  local _, path = R.EnumProjects(-1)
+  return { index = to, count = #list, path = path or "" }
+end
+
+-- freeze / print: long. freeze_start answers at once; M.step runs the job after the answer is written; freeze_status is polled.
+B3C.FREEZE = { stereo = "freeze_stereo", mono = "freeze_mono", unfreeze = "unfreeze", print_fx = "apply_fx" }
+
+function ops.freeze_start(a)
+  local key = B3C.FREEZE[a.mode]
+  if not key then return err("bad_args", "freeze_start: mode must be stereo, mono, unfreeze or print_fx") end
+  local trs, c, m = resolve_tracks(a.guids or {})
+  if not trs or #trs == 0 then return err(c or "bad_args", m or "freeze_start: guids required") end
+  if B3C.job and B3C.job.state == "running" then return err("refused", "a freeze is already running") end
+  if (R.GetPlayState() & 5) ~= 0 then return err("refused", "stop the transport first") end
+  local id, c2, m2 = need_action(key)
+  if not id then return err(c2, m2) end
+  B3C.job = { state = "queued", id = id, tracks = trs, mode = a.mode, n = #trs, t0 = R.time_precise() }
+  return { started = true, tracks = #trs, mode = a.mode }
+end
+
+function B3C.run_job()
+  local j = B3C.job
+  if not j or j.state ~= "queued" then return end
+  j.state = "running"
+  local want = {}
+  for _, tr in ipairs(j.tracks) do want[tr] = true end
+  for i = 0, R.CountTracks(0) - 1 do
+    local tr = R.GetTrack(0, i)
+    R.SetTrackSelected(tr, want[tr] == true)
+  end
+  if j.mode == "print_fx" then
+    for i = 0, R.CountMediaItems(0) - 1 do
+      local it = R.GetMediaItem(0, i)
+      R.SetMediaItemSelected(it, want[R.GetMediaItemTrack(it)] == true)
+    end
+  end
+  R.Undo_BeginBlock2(0)
+  local ok, e = pcall(R.Main_OnCommand, j.id, 0)
+  R.Undo_EndBlock2(0, "Voice: " .. j.mode .. " " .. j.n .. " tracks", -1)
+  j.state = ok and "done" or "failed"
+  j.error = (not ok) and tostring(e) or nil
+  j.seconds = round(R.time_precise() - j.t0, 1)
+end
+
+function ops.freeze_status(_)
+  local j = B3C.job
+  if not j then return { state = "none" } end
+  return { state = j.state, mode = j.mode, tracks = j.n, seconds = j.seconds, error = j.error }
+end
+
+------------------------------------------------------------------------------------------
 -- batch 2 part 2: items, edits, review regions, EQ bands, mic baseline
 ------------------------------------------------------------------------------------------
 local B3 = {}
@@ -3772,6 +4017,7 @@ function M.step()
     processed = processed + 1
     if processed >= MAX_PER_TICK then break end
   end
+  if B3C.job and B3C.job.state == "queued" and processed == 0 then B3C.run_job(); processed = 1 end   -- after the "started" answer is written
   if processed > 0 then clock.state = now end
   if dirty and processed == 0 or now - clock.state >= STATE_EVERY then
     write_state(); clock.state = now

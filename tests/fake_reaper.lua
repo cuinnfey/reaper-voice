@@ -67,6 +67,9 @@ function F.new(opts)
     [53520] = "SWS/AW: Enable count-in before recording", [53521] = "SWS/AW: Disable count-in before recording",
     [43152] = "Options: New recording adds lanes (new lanes play exclusively)", [43153] = "Options: New recording adds media items in layers",
     [43151] = "Options: New recording does not add lanes",
+    [41223] = "Track: Freeze to stereo",
+    [40901] = "Track: Freeze to mono",
+    [41644] = "Track: Unfreeze tracks (restore previously saved items and FX)", [40209] = "Item: Apply track/take FX to items",
     [40125] = "Take: Switch items to next take", [40126] = "Take: Switch items to previous take",
     [40129] = "Take: Delete active take from items", [40131] = "Take: Crop to active take in items",
     [42230] = "File: Render project, using the most recent render settings, auto-close render dialog",
@@ -237,6 +240,11 @@ function F.new(opts)
       p.items = {}
     elseif id == 40364 or id == 40078 or id == 41819 then toggles[id] = 1 - toggles[id]
     elseif id == 40252 or id == 40076 or id == 40253 then toggles[40252], toggles[40076], toggles[40253] = 0, 0, 0; toggles[id] = 1
+    elseif id == 41223 or id == 40901 or id == 41644 or id == 40209 then
+      R.freeze_calls = R.freeze_calls or {}
+      local sel = {}
+      for _, t in ipairs(p.tracks) do if t.props.I_SELECTED == 1 then sel[#sel + 1] = t.props.P_NAME end end
+      R.freeze_calls[#R.freeze_calls + 1] = { id, table.concat(sel, ",") }
     elseif id == 40125 or id == 40126 or id == 40129 or id == 40131 then R.take_calls = (R.take_calls or 0) + 1
     elseif id == 40859 then
       projects[#projects + 1] = new_project("")
@@ -461,6 +469,7 @@ function F.new(opts)
   local function sends_of(tr) tr.sends = tr.sends or {}; return tr.sends end
   function R.CreateTrackSend(src, dst)
     local l = sends_of(src)
+    if dst == nil then R.hw_sends = (R.hw_sends or 0) + 1 end
     l[#l + 1] = { dest = dst, D_VOL = 1.0, I_SENDMODE = 0, I_DSTCHAN = 0 }
     return #l - 1
   end
@@ -518,6 +527,12 @@ function F.new(opts)
     tempo[1], tempo[2], tempo[3] = num or 4, den or 4, bpm
     return true
   end
+  local master = { props = { D_VOL = 1.0, B_MUTE = 0 }, fx = {}, items = {} }
+  function R.GetMasterTrack(proj) master.proj = P(proj); return master end
+  function R.Track_GetPeakHoldDB(tr, ch, clear) return opts.master_peak or -30000 end
+  function R.GetNumAudioOutputs() return opts.n_outputs or 8 end
+  function R.GetOutputChannelName(i) return "Out " .. (i + 1) end
+  function R.SelectProjectInstance(p) for i, q in ipairs(projects) do if q == p then active = i end end end
   function R.CountTakes(it) return it.takes or 1 end
   function R.SetMediaItemSelected(it, v) it.selected = v end
   function R.GetNumAudioInputs() return opts.n_inputs or 8 end

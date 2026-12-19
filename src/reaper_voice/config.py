@@ -38,6 +38,21 @@ def load_layered(name: str) -> dict:
     return out
 
 
+_LAYERED: dict = {}
+
+
+def load_layered_cached(name: str) -> dict:
+    """load_layered, re-read only when the repo file or the user's copy changed (the fast path reads these on every command)."""
+    mine = user_dir() / name
+    key = (name, str(mine), (data_dir() / name).stat().st_mtime_ns, mine.stat().st_mtime_ns if mine.is_file() else 0)
+    hit = _LAYERED.get(name)
+    if hit and hit[0] == key:
+        return hit[1]
+    out = load_layered(name)
+    _LAYERED[name] = (key, out)
+    return out
+
+
 @dataclass
 class Settings:
     dry_run: bool = False

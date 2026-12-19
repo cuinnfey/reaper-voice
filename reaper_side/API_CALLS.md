@@ -181,6 +181,9 @@ The page documents signatures, not behaviour. Notes under a call say what is not
 - `reaper.SetGlobalAutomationOverride(...)` reaper.SetGlobalAutomationOverride(integer mode)
 - `reaper.SetCurrentBPM(...)` reaper.SetCurrentBPM(ReaProject proj, number bpm, boolean wantUndo)
 - `reaper.SetTempoTimeSigMarker(...)` boolean reaper.SetTempoTimeSigMarker(ReaProject proj, integer ptidx, number timepos, integer measurepos, number beatpos, number bpm, integer timesig_num, integer timesig_denom, boolean lineartempo)
+- `reaper.GetNumAudioOutputs(...)` integer reaper.GetNumAudioOutputs()
+- `reaper.GetOutputChannelName(...)` string reaper.GetOutputChannelName(integer channel_index)
+- `reaper.SelectProjectInstance(...)` reaper.SelectProjectInstance(ReaProject proj)
 - `reaper.DeleteTrack(...)` reaper.DeleteTrack(MediaTrack tr)
   - Note: probe only (deletes its own scratch track).
 - `reaper.SetOnlyTrackSelected(...)` reaper.SetOnlyTrackSelected(MediaTrack track)

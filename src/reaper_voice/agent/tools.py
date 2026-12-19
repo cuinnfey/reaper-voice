@@ -24,6 +24,7 @@ from .tools_batch2_edit import Batch2Edit
 from .tools_batch2_session import Batch2Session
 from .tools_batch3_plugin import Batch3A
 from .tools_batch3_studio import Batch3B
+from .tools_batch3_project import Batch3C
 
 RECORDING_OK = {"transport_control", "manage_marker", "set_metronome", "get_project_summary", "list_tracks",
                 "record_control", "confirm_pending", "edit_action"}
@@ -54,7 +55,7 @@ def _with_suffix(path: str, n: int) -> str:
     return str(p.with_name(f"{p.stem}_{n}{p.suffix}"))
 
 
-class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit, Batch3A, Batch3B):
+class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit, Batch3A, Batch3B, Batch3C):
     def __init__(self, client, settings: Settings | None = None, clock: Callable[[], float] = time.monotonic,
                  today: Callable[[], date] = date.today):
         self.client, self.cfg = client, settings or Settings()
@@ -955,7 +956,8 @@ class Toolbox(Batch1, Batch2Session, Batch2Audio, Batch2Edit, Batch3A, Batch3B):
                   "probe_fader", "probe_trim", "probe_panlaw", "probe_actions", "probe_presets",
                   "level_items", "fix_breaths", "find_resonances", "align_doubles", "align_mics", "probe_audio_files",
                   "edit_midi_velocity", "edit_midi_timing", "quantize_audio",
-                  "plugin_setting", "show_view", "remove", "set_input", "record_mode", "take_action", "set_tempo", "set_automation_mode")
+                  "plugin_setting", "show_view", "remove", "set_input", "record_mode", "take_action", "set_tempo", "set_automation_mode",
+                  "edit_items", "master_control", "create_cue_mix", "use_template", "freeze_tracks", "check_levels")
 
     def run(self, tool: str, args: dict) -> dict:
         """Entry used by the router and tests. Logs the call, never raises."""

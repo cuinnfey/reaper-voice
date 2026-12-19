@@ -569,9 +569,9 @@
   calls: [{tool: plugin_setting, args: {track: keys, fx: compressor, param: threshold, verb: down, amount: 3}}]
 - id: 100
   say: make the high shelf on the keys eq a bell
-  route: agent
+  route: fast
   setup: [{tool: add_fx, args: {track: Keys, fx_name: h-eq}}]
-  calls: [{tool: plugin_setting, args: {track: keys, fx: eq, param: high shelf shape, verb: set, display: bell}}]
+  calls: [{tool: plugin_setting, args: {track: keys eq, param: high shelf shape, verb: set, display: bell}}]
 - id: 101
   say: switch the keys over to input three
   route: agent
@@ -594,10 +594,30 @@
   calls: [{tool: set_automation_mode, args: {mode: touch, track: bass}}]
 - id: 106
   say: kill the delay on the keys
-  route: agent
+  route: fast
   setup: [{tool: add_fx, args: {track: Keys, fx_name: readelay}}]
   calls: [{tool: remove, args: {what: plugin, track: keys, fx: delay}}]
 - id: 107
   say: start a region called bridge at bar 25 and end it at bar 33
-  route: agent
+  route: fast
   calls: [{tool: manage_marker, args: {action: region_add, name: bridge, position: bar 25, end: bar 33}}]
+- id: 108
+  say: slide the snare 10 milliseconds late
+  route: agent
+  calls: [{tool: edit_items, args: {action: nudge, track: snare, amount: 10, unit: ms, direction: later}}]
+- id: 109
+  say: the master is too hot, pull it back two decibels
+  route: agent
+  calls: [{tool: master_control, args: {action: change, db: -2}}]
+- id: 110
+  say: do any of my tracks peak over zero
+  route: agent
+  calls: [{tool: check_levels, args: {what: clipping}}]
+- id: 111
+  say: set up a cue mix for the singer with the vocals and the guitars
+  route: agent
+  calls: [{tool: create_cue_mix, args: {name: singer}}]
+- id: 112
+  say: bounce the lead vocal down to a single audio track
+  route: agent
+  calls: [{tool: freeze_tracks, args: {track: lead vox, mode: stereo}}]

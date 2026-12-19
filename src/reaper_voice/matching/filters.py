@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from ..config import load_layered
+from ..config import load_layered_cached
 from .fx import parse_entry
 
 KINDS = ("hp", "lp")
@@ -14,7 +14,7 @@ LABEL = {"hp": "High pass", "lp": "Low pass"}
 
 
 def _cfg() -> dict:
-    return load_layered("fx_params.toml")
+    return load_layered_cached("fx_params.toml")
 
 
 def table(fx_name: str) -> dict | None:

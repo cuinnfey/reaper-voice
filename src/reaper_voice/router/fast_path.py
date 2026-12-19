@@ -125,6 +125,7 @@ def _plug() -> dict:
         "fx_onoff2": c(rf"^(?:turn|switch)\s+(?P<o>on|off)\s+{th}(?P<w>{fx}){tail}$"),
         "reset": c(rf"^reset\s+{th}(?P<w>{p}|{fx}){tail}$"),
         "ab": c(rf"^(?:a b|ab)(?:\s+{th}(?P<w>{fx}))?{tail}$"),
+        "shown2": c(rf"^(?:make|set|turn)\s+{th}(?P<p>{p}|{band})\s+(?:on|for|in|of)\s+{_T}(?P<t>.+?)\s+(?:a\s+|an\s+)?(?P<w>[a-z]+)$"),
         "wet": c(r"^(?:make|set|put|turn)\s+(?:the\s+|my\s+)?(?P<t>.+?)\s+(?P<n>\d+(?:\.\d+)?)\s*(?:percent|%)\s+(?P<p>wet|dry)$"),
         "to_on": c(rf"^(?:bring|take|move|put|get|set|make|change|turn)\s+{th}(?P<p>{p})\s+(?:on|of|for|in)\s+{_T}(?P<t>.+?)\s+(?:up\s+|down\s+)?to\s+{num}$"),
         "show": c(rf"^(?P<v>show|open|hide|close)\s+{th}(?P<w>{fx})(?:\s+window)?{tail}$"),
@@ -145,6 +146,9 @@ def _amount(m) -> dict:
     if m.groupdict().get("s"):
         out["size"] = _SIZES[m.group("s")]
     return out
+
+
+_SHOWN_OK = frozenset(_params.vocabulary())
 
 
 def _plugin_intent(t: str) -> Intent | None:
@@ -169,6 +173,9 @@ def _plugin_intent(t: str) -> Intent | None:
                                              **({"unit": "percent"} if name == "wet" else {})})
     if m := g["set"].match(t):
         return Intent("plugin_setting", {"param": " ".join(m.group("p").split()), "verb": "set", **_amount(m), **where(m)})
+    if m := g["shown2"].match(t):
+        pw = " ".join(m.group("p").split())
+        return Intent("plugin_setting", {"param": pw if pw in _SHOWN_OK else f"{pw} shape", "verb": "set", "display": m.group("w"), **where(m)})
     if m := g["shown"].match(t):
         return Intent("plugin_setting", {"param": " ".join(m.group("p").split()), "verb": "set", "display": m.group("w"), **where(m)})
     for name in ("switch", "switch2"):
@@ -206,7 +213,7 @@ def _studio() -> dict:
     th = r"(?:the\s+|my\s+)?"
     tr = rf"(?:\s+(?:on|for|in|of|from)\s+{_T}(?P<t>.+))?"
     return {
-        "rm_fx": c(rf"^(?:remove|delete|take off|take out|get rid of)\s+{th}(?P<w>{fx})\s+(?:from|on|off|off of|in)\s+{_T}(?P<t>.+)$"),
+        "rm_fx": c(rf"^(?:remove|delete|kill|take off|take out|get rid of)\s+{th}(?P<w>{fx})\s+(?:from|on|off|off of|in)\s+{_T}(?P<t>.+)$"),
         "rm_last": c(r"^(?:remove|delete|take off|get rid of)\s+(?:the\s+)?(?:last|that)\s+(?:plugin|effect|fx)$"),
         "rm_track": c(rf"^(?:delete|remove)\s+{th}(?:track\s+)?(?P<t>.+?)(?P<k>\s+tracks?)?(?P<c>\s+and\s+(?:its|their|the)\s+(?:tracks|children))?$"),
         "in_on": c(rf"^(?:put|set|route|change)\s+{th}(?P<t>.+?)\s+(?:on|to)\s+input\s+(?P<a>\d+)(?:\s+(?:and|to|through)\s+(?P<b>\d+))?$"),
@@ -223,6 +230,7 @@ def _studio() -> dict:
         "take_del": c(rf"^delete\s+(?:this|the active|the current)\s+take{tr}$"),
         "take_crop": c(rf"^keep only\s+(?:this|the active|the current)\s+take{tr}$"),
         "rg_add1": c(rf"^(?:make|add|create|insert)\s+a\s+region\s+{_RNAME}\s+from\s+(?P<a>{_POS})\s+to\s+(?P<b>{_POS})$"),
+        "rg_add3": c(rf"^(?:start|make|add|create|insert)\s+a\s+region\s+{_RNAME}\s+(?:at|from)\s+(?P<a>{_POS})\s+(?:and\s+)?(?:end(?:ing)?\s+it\s+at|to|until)\s+(?P<b>{_POS})$"),
         "rg_add2": c(rf"^(?:make|add|create|insert)\s+a\s+region\s+from\s+(?P<a>{_POS})\s+to\s+(?P<b>{_POS})(?:\s+{_RNAME})?$"),
         "rg_mk": c(rf"^(?:make|add|create|insert)\s+a\s+region(?:\s+{_RNAME})?\s+from\s+marker\s+(?P<a>.+?)\s+to\s+marker\s+(?P<b>.+?)(?:\s+{_RNAME2})?$"),
         "rg_sel": c(rf"^(?:make|add|create|insert)\s+a\s+region(?:\s+{_RNAME})?\s+from\s+(?:the\s+)?(?P<k>time selection|selected items|selection)(?:\s+{_RNAME2})?$"),
@@ -274,7 +282,7 @@ def _studio_intent(t: str) -> Intent | None:
         return Intent("take_action", {"action": "delete_active", **where(m)})
     if m := g["take_crop"].match(t):
         return Intent("take_action", {"action": "crop", **where(m)})
-    for name in ("rg_add1", "rg_add2"):
+    for name in ("rg_add1", "rg_add2", "rg_add3"):
         if m := g[name].match(t):
             return Intent("manage_marker", {"action": "region_add", "position": _bar(m.group("a")), "end": _bar(m.group("b")), **({"name": m.group("n")} if m.group("n") else {})})
     if m := g["rg_mk"].match(t):
@@ -319,8 +327,109 @@ def _delete_tracks_intent(t: str) -> Intent | None:
     return None
 
 
+# ---------- batch 3 part C: items, master, cue mix, templates, freeze, level checks ----------
+_UNIT_C = {"ms": "ms", "millisecond": "ms", "milliseconds": "ms", "s": "seconds", "sec": "seconds", "secs": "seconds", "second": "seconds",
+           "seconds": "seconds", "sample": "samples", "samples": "samples", "beat": "beats", "beats": "beats", "bar": "bars", "bars": "bars"}
+_UNIT_RX = r"(?:ms|milliseconds?|seconds?|secs?|samples?|beats?|bars?|s)"
+_SELECTED = ("selected items", "the selected items", "selected", "these", "them", "these items", "the selection", "selection")
+
+
+@functools.cache
+def _project() -> dict:
+    c = re.compile
+    th = r"(?:the\s+|my\s+)?"
+    n = r"(?P<n>\d+(?:\.\d+)?)"
+    return {
+        "nudge": c(rf"^(?:nudge|move|shift|push|pull)\s+{th}(?P<t>.+?)\s+(?:by\s+)?{n}\s*(?P<u>{_UNIT_RX})(?:\s+(?P<d>late|later|early|earlier|forward|forwards|back|backward|backwards|ahead))?$"),
+        "fades": c(rf"^(?:add|set|put)\s+{n}\s*(?P<u>ms|milliseconds?|s|seconds?)\s+fades?(?:\s+(?:on|to|for)\s+{th}(?P<t>.+))?$"),
+        "fade_dir": c(rf"^fade\s+(?P<d>in|out)\s+{th}(?P<t>.+?)\s+(?:over|by|for)\s+{n}\s*(?P<u>ms|milliseconds?|s|seconds?)$"),
+        "xfade": c(rf"^crossfade\s+(?:{th}(?P<t>.+))$"),
+        "m_move": c(rf"^(?:turn\s+)?{th}master\s+(?P<d>up|down)(?:\s+(?:by\s+)?{n}\s*db|\s+(?P<s>a bit|a little|slightly|a lot))?$"),
+        "m_set": c(rf"^(?:set|put|make)\s+{th}master\s+(?:volume\s+)?to\s+(?P<n>-?\d+(?:\.\d+)?)\s*(?:db)?$"),
+        "m_mute": c(rf"^(?P<v>mute|unmute)\s+{th}master$"),
+        "m_read": c(rf"^(?:what(?:'s| is)\s+{th}master(?:\s+volume)?|how loud is {th}master fader|{th}master volume)$"),
+        "cue": c(rf"^(?:make|create|build)\s+(?:a\s+)?(?:headphone|cue)\s+mix\s+(?:(?:called|named)\s+|for\s+{th})(?P<n>.+?)\s+from\s+{th}(?P<s>.+?)(?:\s+(?:out of|on|to)\s+(?:output\s+)?(?:pair|outputs?)\s+(?P<o>\d+))?$"),
+        "tpl_list": c(r"^(?:what templates do i have|list (?:the |my )?templates)$"),
+        "tpl_proj": c(rf"^(?:new project|open|start)\s+(?:a\s+)?(?:new\s+)?(?:project\s+)?(?:from|using|with)\s+{th}(?P<n>.+?)\s+(?:project\s+)?template$"),
+        "tpl_track": c(rf"^(?:insert|add|load)\s+{th}(?P<n>.+?)\s+track\s+template$"),
+        "tab": c(r"^(?P<d>next|previous|prev)\s+(?:project\s+)?tab$|^switch\s+to\s+(?:the\s+)?other\s+project$|^switch\s+to\s+(?:project\s+)?tab\s+(?P<i>\d+)$"),
+        "freeze": c(rf"^(?P<v>freeze|unfreeze)\s+{th}(?P<t>.+)$"),
+        "print": c(rf"^(?:print|bake)\s+{th}(?:effects|fx|plugins)\s+(?:on|of|for)\s+{th}(?P<t>.+)$"),
+        "fz_status": c(r"^(?:is the freeze done|how is the freeze(?: going)?|is it frozen yet)$"),
+        "clip": c(r"^(?:is anything clipping|any clipping|check for clipping|are any tracks clipping)$"),
+        "peaks": c(r"^(?:check the levels?|which tracks are (?:the )?loudest|what(?:'s| is) the loudest track)$"),
+        "silent": c(r"^(?:any silent tracks|are there (?:any )?silent tracks|which tracks are silent)$"),
+        "loud": c(rf"^how loud is\s+{th}(?P<t>.+?)(?:\s+track)?$"),
+        "m_peak": c(r"^(?:check the master peak|how loud is the mix|what(?:'s| is) the mix peak)$"),
+    }
+
+
+def _ms(m) -> float:
+    return float(m.group("n")) * (1000 if m.group("u").startswith("s") and not m.group("u").startswith("ms") else 1)
+
+
+def _project_intent(t: str) -> Intent | None:
+    g = _project()
+    if m := g["nudge"].match(t):
+        who = m.group("t").strip()
+        later = (m.group("d") or "later") in ("late", "later", "forward", "forwards", "ahead")
+        return Intent("edit_items", {"action": "nudge", "amount": float(m.group("n")), "unit": _UNIT_C[m.group("u")],
+                                     "direction": "later" if later else "earlier", **({} if who in _SELECTED else {"track": who})})
+    if m := g["fades"].match(t):
+        who = (m.group("t") or "").strip()
+        return Intent("edit_items", {"action": "fade", "fade_in_ms": _ms(m), "fade_out_ms": _ms(m), **({} if not who or who in _SELECTED else {"track": who})})
+    if m := g["fade_dir"].match(t):
+        return Intent("edit_items", {"action": "fade", "fade_in_ms" if m.group("d") == "in" else "fade_out_ms": _ms(m), "track": m.group("t").strip()})
+    if m := g["xfade"].match(t):
+        who = m.group("t").strip()
+        return Intent("edit_items", {"action": "crossfade", **({} if who in _SELECTED or who in ("overlapping items", "the overlapping items") else {"track": who})})
+    if m := g["m_move"].match(t):
+        d = float(m.group("n")) if m.group("n") else {"a lot": 3.0}.get(m.group("s") or "", 1.0)
+        return Intent("master_control", {"action": "change", "db": d if m.group("d") == "up" else -d})
+    if m := g["m_set"].match(t):
+        return Intent("master_control", {"action": "volume", "db": float(m.group("n"))})
+    if m := g["m_mute"].match(t):
+        return Intent("master_control", {"action": m.group("v")})
+    if g["m_read"].match(t):
+        return Intent("master_control", {"action": "read"})
+    if m := g["cue"].match(t):
+        return Intent("create_cue_mix", {"name": m.group("n").strip(), "sources": m.group("s").strip(), **({"hardware_out": int(m.group("o"))} if m.group("o") else {})})
+    if g["tpl_list"].match(t):
+        return Intent("use_template", {"kind": "list"})
+    if m := g["tpl_proj"].match(t):
+        return Intent("use_template", {"kind": "project_template", "name": m.group("n").strip()})
+    if m := g["tpl_track"].match(t):
+        return Intent("use_template", {"kind": "track_template", "name": m.group("n").strip()})
+    if m := g["tab"].match(t):
+        if m.group("i"):
+            return Intent("use_template", {"kind": "tab", "name": m.group("i")})
+        return Intent("use_template", {"kind": "previous_tab" if (m.group("d") or "").startswith("prev") else "next_tab"})
+    if g["fz_status"].match(t):
+        return Intent("freeze_tracks", {"mode": "status"})
+    if m := g["print"].match(t):
+        return Intent("freeze_tracks", {"mode": "print_fx", "track": m.group("t").strip()})
+    if m := g["freeze"].match(t):
+        return Intent("freeze_tracks", {"mode": "stereo" if m.group("v") == "freeze" else "unfreeze", "track": m.group("t").strip()})
+    if g["clip"].match(t):
+        return Intent("check_levels", {"what": "clipping"})
+    if g["peaks"].match(t):
+        return Intent("check_levels", {"what": "peaks"})
+    if g["silent"].match(t):
+        return Intent("check_levels", {"what": "silence"})
+    if g["m_peak"].match(t):
+        return Intent("check_levels", {"what": "master"})
+    if m := g["loud"].match(t):
+        who = m.group("t").strip()
+        return Intent("check_levels", {"what": "master"}) if who in ("the mix", "mix") else Intent("check_levels", {"what": "loudness", "track": who})
+    return None
+
+
 _studio()
+_project()
 _plug()                  # compile the grammar at import: a first spoken command must not pay for it
+
+
+_FILTERISH = re.compile(r"\b(?:pass|cut|hpf|lpf)\b")
 
 
 def route(text: str) -> Intent | None:
@@ -352,7 +461,9 @@ def route(text: str) -> Intent | None:
         return Intent("set_metronome", {"state": m.group(1) or m.group(2)})
     if _METRO_TOGGLE.match(t):
         return Intent("set_metronome", {"state": "toggle"})
-    if intent := _studio_intent(t) or _plugin_intent(t):
+    if _FILTERISH.search(t) and (filt := _filter_intent(t)):         # high/low pass phrases first: they are the common ones and the cheapest to rule in
+        return filt
+    if intent := _studio_intent(t) or _project_intent(t) or _plugin_intent(t):
         return intent
     if m := _AUTO_VOL.match(t):
         who = (m.group(1) or m.group(4) or "").strip()

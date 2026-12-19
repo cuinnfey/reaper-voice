@@ -926,6 +926,277 @@ cases:
   - {say: latch the junk, expect: {status: asked}}
   - {say: "no", expect: {status: ok, reply_has: Cancelled}}
 
+# ---- batch 3 part C: items, master, cue mix, templates, freeze, level checks ----
+- id: it01
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in}, {track: kick out}]}
+  say: nudge kick in 10 ms late
+  expect: {status: ok, reply_has: Moved 1 item 10 ms later}
+- id: it02
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in}, {track: kick out}]}
+  say: move the kick tracks 5 ms earlier
+  expect: {status: ok, reply_has: Moved 2 items 5 ms earlier}
+- id: it03
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in}]}
+  say: nudge kick in 1 beat late
+  expect: {status: ok, reply_has: 1 beats later}
+- id: it04
+  src: reported
+  was: ok
+  say: nudge kick in 10 ms late
+  expect: {status: failed, reply_has: has no items}
+- id: it05
+  src: reported
+  was: ok
+  note: "a locked item stays where it is and is counted"
+  mock: {items: [{track: kick in, locked: true}, {track: kick out}]}
+  say: nudge the kick tracks 10 ms late
+  expect: {status: ok, reply_has: 1 locked item was left alone}
+- id: it06
+  src: reported
+  was: ok
+  mock: {items: [{track: sn top}]}
+  turns:
+  - {say: add 20 ms fades to sn top, expect: {status: ok, reply_has: "20 ms in, 20 ms out"}}
+  - {say: fade out sn top over 2 seconds, expect: {status: ok, reply_has: 2000 ms out}}
+- id: it07
+  src: reported
+  was: ok
+  mock: {items: [{track: sn top, pos: 0.0, len: 3.0}, {track: sn top, pos: 2.5, len: 3.0}]}
+  say: crossfade sn top
+  expect: {status: ok, reply_has: Crossfaded 1 overlap}
+- id: it08
+  src: reported
+  was: ok
+  mock: {items: [{track: sn top, pos: 0.0, len: 1.0}, {track: sn top, pos: 5.0, len: 1.0}]}
+  say: crossfade sn top
+  expect: {status: failed, reply_has: no overlapping items}
+- id: it09
+  src: reported
+  was: ok
+  note: "more than 200 items asks one yes"
+  mock: {items: [{track: kick in, n: 201}]}
+  turns:
+  - {say: nudge kick in 10 ms late, expect: {status: asked, reply_has: more than 200}}
+  - {say: "yes", expect: {status: ok, reply_has: Moved 201 items}}
+- id: it10
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, n: 200}]}
+  say: nudge kick in 10 ms late
+  expect: {status: ok, reply_has: Moved 200 items}
+- id: ms01
+  src: reported
+  was: ok
+  mock: {master: {volume_db: -2.0, muted: false, peak_db: -1.2}}
+  say: what is the master volume
+  expect: {status: ok, reply_has: "Master is at -2.0 dB, not muted. Peak since it was last cleared: -1.2 dB"}
+- id: ms02
+  src: reported
+  was: ok
+  turns:
+  - {say: master down 1 db, expect: {status: ok, reply_has: "0.0 dB to -1.0 dB"}}
+  - {say: turn the master up a bit, expect: {status: ok, reply_has: "-1.0 dB to 0.0 dB"}}
+- id: ms03
+  src: reported
+  was: ok
+  note: "at most 6 dB per command"
+  say: set the master to -12 db
+  expect: {status: failed, reply_has: at most 6 dB}
+- id: ms04
+  src: reported
+  was: ok
+  turns:
+  - {say: mute the master, expect: {status: asked, reply_has: Mute the master}}
+  - {say: "yes", expect: {status: ok, reply_has: Master muted}}
+  - {say: mute the master, expect: {status: ok, reply_has: already muted}}
+  - {say: unmute the master, expect: {status: ok, reply_has: unmuted}}
+- id: ms05
+  src: reported
+  was: ok
+  say: unmute the master
+  expect: {status: ok, reply_has: already not muted}
+- id: ms06
+  src: reported
+  was: ok
+  mock: {transport: recording, recording: {active: true, elapsed: 5.0}}
+  say: mute the master
+  expect: {status: failed, reply_has: Recording is running}
+- id: cu01
+  src: reported
+  was: ok
+  turns:
+  - {say: make a headphone mix for the drummer from the kick in and the kick out, expect: {status: asked, reply_has: pre-fader sends}}
+  - {say: "yes", expect: {status: ok, reply_has: Made the drummer mix from 2 tracks, pre-fader}}
+- id: cu02
+  src: reported
+  was: ok
+  note: "the output pair name comes from the device"
+  turns:
+  - {say: make a cue mix called singer from the kick in out of output pair 3, expect: {status: asked, reply_has: Out 5 and Out 6}}
+  - {say: "yes", expect: {status: ok, reply_has: out of Out 5 / Out 6}}
+- id: cu03
+  src: reported
+  was: ok
+  say: make a cue mix called singer from the kick in out of output pair 9
+  expect: {status: failed, reply_has: The device has 8 outputs}
+- id: cu04
+  src: reported
+  was: ok
+  note: "a name that is already a track is refused"
+  say: make a headphone mix for junk from the kick in
+  expect: {status: failed, reply_has: already exists}
+- id: cu05
+  src: reported
+  was: ok
+  say: make a cue mix called mixa from the zzz
+  expect: {status: failed, reply_has: could not find}
+- id: cu06
+  src: reported
+  was: ok
+  mock: {transport: recording, recording: {active: true, elapsed: 5.0}}
+  say: make a cue mix called singer from the kick in
+  expect: {status: failed, reply_has: Recording is running}
+- id: tm01
+  src: reported
+  was: ok
+  mock: {templates: [Tracking, Mixing]}
+  say: what templates do i have
+  expect: {status: ok, reply_has: "Project templates: Tracking, Mixing"}
+- id: tm02
+  src: reported
+  was: ok
+  note: "a project template always opens in a new tab"
+  mock: {templates: [Tracking, Mixing]}
+  say: new project from the tracking template
+  expect: {status: ok, reply_has: new tab}
+- id: tm03
+  src: reported
+  was: ok
+  mock: {templates: [Tracking, Mixing]}
+  say: new project from the mastering template
+  expect: {status: failed, reply_has: I have no template called mastering}
+- id: tm04
+  src: reported
+  was: ok
+  mock: {track_templates: [Drums]}
+  turns:
+  - {say: insert the drums track template, expect: {status: asked, reply_has: Add the Drums track template}}
+  - {say: "yes", expect: {status: ok, reply_has: Added the Drums track template}}
+- id: tm05
+  src: reported
+  was: ok
+  mock: {others: 1}
+  turns:
+  - {say: next tab, expect: {status: ok, reply_has: Project 2 of 2}}
+  - {say: previous tab, expect: {status: ok, reply_has: Project 1 of 2}}
+  - {say: switch to tab 2, expect: {status: ok, reply_has: Project 2 of 2}}
+- id: tm06
+  src: reported
+  was: ok
+  mock: {others: 0}
+  say: next tab
+  expect: {status: failed, reply_has: only one project}
+- id: fz01
+  src: reported
+  was: ok
+  turns:
+  - {say: freeze junk, expect: {status: asked, reply_has: Freeze 1 track}}
+  - {say: "yes", expect: {status: ok, reply_has: Freeze started}}
+  - {say: is the freeze done, expect: {status: ok, reply_has: The freeze is done}}
+- id: fz02
+  src: reported
+  was: ok
+  say: is the freeze done
+  expect: {status: ok, reply_has: Nothing was frozen}
+- id: fz03
+  src: reported
+  was: ok
+  mock: {transport: playing}
+  say: freeze junk
+  expect: {status: failed, reply_has: Stop the transport first}
+- id: fz04
+  src: reported
+  was: ok
+  mock: {project: {guid: "{P-new}", path: "", name: Untitled}}
+  say: freeze junk
+  expect: {status: failed, reply_has: has no file yet}
+- id: fz05
+  src: reported
+  was: ok
+  say: print the effects on junk
+  expect: {status: failed, reply_has: No effects to print}
+- id: fz06
+  src: reported
+  was: ok
+  setup: {junk: [H-EQ Stereo]}
+  turns:
+  - {say: print the effects on junk, expect: {status: asked, reply_has: replaces the items}}
+  - {say: "no", expect: {status: ok, reply_has: Cancelled}}
+- id: fz07
+  src: reported
+  was: ok
+  turns:
+  - {say: unfreeze junk, expect: {status: asked, reply_has: Unfreeze 1 track}}
+  - {say: "yes", expect: {status: ok, reply_has: Unfreeze started}}
+- id: fz08
+  src: reported
+  was: ok
+  mock: {transport: recording, recording: {active: true, elapsed: 5.0}}
+  say: freeze junk
+  expect: {status: failed, reply_has: Stop the transport first}
+- id: lv01
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, wav_db: 0.5}, {track: sn top, wav_db: -12.0}]}
+  say: is anything clipping
+  expect: {status: ok, reply_has: "1 track clips: kick in"}
+- id: lv02
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, wav_db: -6.0}, {track: sn top, wav_db: -12.0}]}
+  say: is anything clipping
+  expect: {status: ok, reply_has: Nothing is clipping}
+- id: lv03
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, wav_db: -6.0}, {track: sn top, wav_db: -12.0}, {track: room, wav_db: -3.0}]}
+  say: which tracks are loudest
+  expect: {status: ok, reply_has: "Loudest peaks: room -3.0 dB, kick in -6.0 dB, sn top -12.0 dB"}
+- id: lv04
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, wav_db: -6.0}, {track: room, wav_db: -120.0}]}
+  say: any silent tracks
+  expect: {status: ok, reply_has: "1 silent track: room"}
+- id: lv05
+  src: reported
+  was: ok
+  mock: {items: [{track: kick in, wav_db: -12.0}]}
+  say: how loud is kick in
+  expect: {status: ok, reply_has: LUFS}
+- id: lv06
+  src: reported
+  was: ok
+  say: is anything clipping
+  expect: {status: failed, reply_has: no audio clips}
+- id: lv07
+  src: reported
+  was: ok
+  mock: {master: {volume_db: -2.0, muted: false, peak_db: -1.2}}
+  say: how loud is the mix
+  expect: {status: ok, reply_has: "master peak so far is -1.2 dB"}
+- id: lv08
+  src: reported
+  was: ok
+  say: check the master peak
+  expect: {status: ok, reply_has: no signal yet}
+
 model_misses:
 - {say: add heq to the drum tracks, what: "the model made no tool call and said nothing", src: heard}
 - {say: h-eq, what: "model repeated an old 'Which one' reply: the agent kept the whole chat history", fix: "history cleared before every utterance", src: heard}

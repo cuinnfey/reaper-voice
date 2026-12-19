@@ -74,6 +74,16 @@ OPS: dict[str, tuple[tuple[str, ...], bool]] = {
     "make_bus": (("sources", "name"), False),
     "preset_step": (("guid", "fx_index", "action"), False),
     "fx_restore": (("guid", "fx_index", "params"), False),
+    "master_info": ((), True),                     # master volume, mute and meter peak
+    "output_info": ((), True),                     # hardware outputs of the open device
+    "list_templates": ((), True),                  # project and track template names
+    "freeze_status": ((), True),
+    "items_edit": (("action",), False),            # nudge | fade | crossfade on the named tracks' items, else the selected items
+    "master": (("action",), False),                # read | volume | mute
+    "cue_mix": (("sources",), False),
+    "template_open": (("kind", "name"), False),
+    "project_tab": ((), False),
+    "freeze_start": (("guids", "mode"), False),
     "take_info": ((), True),                       # items (named tracks, else selected) and their most takes
     "remove_fx": (("items",), False),              # [{guid, fx_index}]
     "delete_tracks": (("guids",), False),
@@ -97,7 +107,7 @@ OPS: dict[str, tuple[tuple[str, ...], bool]] = {
 }
 
 # The bridge core version this app was written for. A different version is reported, not guessed at.
-EXPECTED_BRIDGE_VERSION = "0.9.0-batch3b"
+EXPECTED_BRIDGE_VERSION = "0.10.0-batch3c"
 # Oldest core that still answers every op except the newest ones (those answer unknown_op -> bridge_outdated, with the fix).
 MIN_BRIDGE_VERSION = "0.4.0"
 

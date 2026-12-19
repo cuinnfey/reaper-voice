@@ -6,7 +6,7 @@ import json
 import re
 import urllib.request
 
-from .prompts import SYSTEM, SYSTEM_AUDIO, SYSTEM_EDIT, SYSTEM_EXTRA, SYSTEM_SESSION, SYSTEM_STUDIO, project_block
+from .prompts import SYSTEM, SYSTEM_AUDIO, SYSTEM_EDIT, SYSTEM_EXTRA, SYSTEM_SESSION, SYSTEM_STUDIO, SYSTEM_ITEMS, project_block
 from .tools import Toolbox
 
 
@@ -26,14 +26,19 @@ EXTRA_TOOLS = ("get_info", "where_is_input", "set_send", "set_loop", "goto", "cr
                "rename_track", "color_track", "clear_states", "set_track_phase_width", "setup_sidechain")
 # Batch 2 part 1: a third agent with five tools. SESSION_RE is checked first ("make the overheads mono" is a session
 # command, but "send the keys to the reverb bus" is not: a bus word counts only after make/create/add).
-SESSION_TOOLS = ("make_fx_bus", "make_mono", "browse_presets", "render_audio", "render_setup")
+SESSION_TOOLS = ("make_fx_bus", "make_mono", "browse_presets", "render_audio", "render_setup", "create_cue_mix", "use_template", "freeze_tracks")
 # Batch 2 part 2: a fourth agent for the chores that read the audio. AUDIO_RE is checked first.
 AUDIO_TOOLS = ("level_items", "fix_breaths", "find_resonances", "align_doubles", "align_mics")
 # Batch 2 part 3: a fifth agent for MIDI and drum timing. EDIT_RE is checked first of all.
 EDIT_TOOLS = ("edit_midi_velocity", "edit_midi_timing", "quantize_audio")
 # Batch 3 part B: a sixth agent for inputs, record modes, takes, tempo and automation. STUDIO_RE is checked right after EDIT_RE.
 STUDIO_TOOLS = ("set_input", "record_mode", "take_action", "set_tempo", "set_automation_mode")
-CORE_TOOLS = tuple(n for n in LLM_TOOLS if n not in EXTRA_TOOLS + SESSION_TOOLS + AUDIO_TOOLS + EDIT_TOOLS + STUDIO_TOOLS)
+# Batch 3 part C: a seventh agent for items, the master and level checks. ITEMS_RE is checked right after EDIT_RE.
+ITEMS_TOOLS = ("edit_items", "master_control", "check_levels")
+CORE_TOOLS = tuple(n for n in LLM_TOOLS if n not in EXTRA_TOOLS + SESSION_TOOLS + AUDIO_TOOLS + EDIT_TOOLS + STUDIO_TOOLS + ITEMS_TOOLS)
+ITEMS_RE = re.compile(
+    r"\b(nudge\w*|fades?|fading|crossfad\w*|(?<!streaming )master|\d+ (?:ms|milliseconds?) (?:late|early|earlier|later)|clipping|clips?\b.*\b(?:check|any)|peaks?|how loud|loudest|silent tracks?|check the levels?|"
+    r"(?:move|shift|push)\b.*\b(?:\d+|\w+) (?:ms|milliseconds?|samples?|beats?|bars?)\b.*\b(?:late|early|earlier|later))\b", re.I)
 STUDIO_RE = re.compile(
     r"\b(?:(?:put|set|change|move|route|switch)\b.*\binputs?\b|monitor\w*|punch\w*|pre.?roll|count.?in|takes\b|(?:next|previous|prev|this|active|current|other) take\b|comp(?:ing)?\b|automation|"
     r"(?:latch|touch|write|read|trim) mode|(?:put|set|switch|change|make)\b.*\b(?:in|to) (?:latch|touch|write|read|trim)\b|"
@@ -47,6 +52,7 @@ AUDIO_RE = re.compile(
     r"mics? (?:are|is) (?:in|out of) (?:phase|time)|baseline)\b", re.I)
 SESSION_RE = re.compile(
     r"^(?!.*\b(?:wet|dry|percent)\b).*?\b(?:(?:make|create|build|set up|add|new)\b.*\b(?:bus|buses|busses|buss)\b|presets?|render\w*|bounce\w*|stems?|mix ?down|"
+    r"(?:headphone|cue) mix\w*|(?<!as a )templates?|(?:project )?tabs?|freez\w*|unfreez\w*|print\w* (?:the )?(?:effects|fx)|bake\w*|"
     r"mono|all widths?|widths? (?:to )?(?:zero|0)|a[ /]b (?:the|it|that|this|compare))\b", re.I)
 EXTRA_RE = re.compile(
     r"\b(sends?|sidechain\w*|side chain\w*|duck\w*|inputs?|interface|loop\w*|colou?rs?|paint|phase|polarity|"
@@ -154,15 +160,17 @@ class VoiceAgent:
 
     NUDGE = "Nothing happened yet. Make the real tool call now."
 
-    def __init__(self, agent, guard: TurnGuard, extra=None, session=None, audio=None, edit=None, studio=None):
+    def __init__(self, agent, guard: TurnGuard, extra=None, session=None, audio=None, edit=None, studio=None, items=None):
         self.agent, self.guard, self.extra, self.session, self.audio, self.edit = agent, guard, extra, session, audio, edit
-        self.studio = studio
+        self.studio, self.items = studio, items
 
     def pick(self, text: str):
         if self.edit is not None and EDIT_RE.search(text):
             return self.edit
         if self.audio is not None and AUDIO_RE.search(text):
             return self.audio
+        if self.items is not None and ITEMS_RE.search(text):
+            return self.items
         if self.studio is not None and STUDIO_RE.search(text):
             return self.studio
         if self.session is not None and SESSION_RE.search(text):
@@ -170,12 +178,12 @@ class VoiceAgent:
         return self.extra if self.extra is not None and EXTRA_RE.search(text) else self.agent
 
     def __call__(self, text: str):
-        for a in (self.agent, self.extra, self.session, self.audio, self.edit, self.studio):
+        for a in (self.agent, self.extra, self.session, self.audio, self.edit, self.studio, self.items):
             if a is not None and hasattr(a, "messages"):
                 a.messages.clear()          # one utterance, one conversation: what was said before lives in the focus and the pending choice, not in the model's history (the 3B model echoed old "Which one" replies)
         ag = self.pick(text)
         r = ag(text)
-        names = STUDIO_TOOLS if ag is self.studio else EDIT_TOOLS if ag is self.edit else AUDIO_TOOLS if ag is self.audio else SESSION_TOOLS if ag is self.session else EXTRA_TOOLS if ag is self.extra else CORE_TOOLS
+        names = ITEMS_TOOLS if ag is self.items else STUDIO_TOOLS if ag is self.studio else EDIT_TOOLS if ag is self.edit else AUDIO_TOOLS if ag is self.audio else SESSION_TOOLS if ag is self.session else EXTRA_TOOLS if ag is self.extra else CORE_TOOLS
         if self.guard.n == 0 and (not str(r).strip() or any(n in str(r) for n in names)):   # empty reply: the 3B model sometimes says nothing
             r = ag(self.NUDGE)
         return r
@@ -206,4 +214,6 @@ def build_agent(box, settings):
                  system_prompt=SYSTEM_EDIT + block)
     studio = Agent(model=model, tools=strands_tools(box, guard, STUDIO_TOOLS), callback_handler=None, hooks=[guard],
                    system_prompt=SYSTEM_STUDIO + block)
-    return VoiceAgent(core, guard, extra, session, audio, edit, studio)
+    items = Agent(model=model, tools=strands_tools(box, guard, ITEMS_TOOLS), callback_handler=None, hooks=[guard],
+                  system_prompt=SYSTEM_ITEMS + block)
+    return VoiceAgent(core, guard, extra, session, audio, edit, studio, items)

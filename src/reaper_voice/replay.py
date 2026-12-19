@@ -110,8 +110,24 @@ def run_case(case: dict) -> tuple[bool, list[str], list[dict]]:
         names = dict(zip(spoken_names(m.s["tracks"], m.s["tracks"]), m.s["tracks"]))
         for k, v in (case.get("mock") or {}).items():              # project state the mock starts with: items (track by spoken name), transport, tempo...
             if k == "items":
-                v = [{**i, "track": names[i["track"]]["guid"], "guid": i.get("guid", f"{{I{n}}}"), "pos": i.get("pos", 0.0), "len": i.get("len", 10.0)}
-                     for n, i in enumerate(v)]
+                for n, i in enumerate(v):
+                    spec = dict(i)
+                    wav_db = spec.pop("wav_db", None)           # a real WAV whose peak is this many dB (for the level checks)
+                    f = ""
+                    if wav_db is not None:
+                        import numpy as np
+                        import soundfile as sf
+                        f = str(Path(tmp) / f"item{n}.wav")
+                        t = np.arange(96000) / 48000
+                        sf.write(f, (10 ** (wav_db / 20) * np.sin(2 * np.pi * 220 * t)).astype("float32"), 48000, subtype="FLOAT")
+                    for _ in range(spec.pop("n", 1)):                 # n: that many copies (for the 200-item cap)
+                        m.add_item(names[spec["track"]]["name"], f, pos=spec.get("pos", 0.0), length=spec.get("len", 2.0),
+                                   **{k: x for k, x in spec.items() if k not in ("track", "pos", "len")})
+                continue
+            if k == "others":                                     # other open project tabs
+                from .reaper_bridge.mock import other_project
+                m.others = [other_project(f"Other {j + 1}") for j in range(v)]
+                continue
             m.s[k] = v
         for who, fxs in (case.get("setup") or {}).items():          # plugins already on tracks before the first command
             for fx in fxs:
