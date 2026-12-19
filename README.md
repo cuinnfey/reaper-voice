@@ -81,7 +81,9 @@ licenses: `REAPER Voice.app/Contents/Resources/ThirdPartyNotices` and `THIRD_PAR
 
 The app is built by `./build_app.sh` (needs `uv` and the Xcode command line tools). It downloads the pinned official
 Ollama release and checks its checksum. It is ad-hoc signed only, not notarized. The build stops unless
-`codesign --verify --deep --strict` passes on the app and on the app inside the .dmg. Test a copy of the built app
+`codesign --verify --deep --strict` passes on the app and on the app inside the .dmg. The dmg window (icon, background with an arrow, fixed layout) is written by `dmgbuild` from `packaging/dmg_settings.py`;
+the app icon is drawn by `packaging/make_art.py`. No Finder or AppleScript is used. `./clean.sh` lists and removes old build leftovers
+(asks first; `--yes` skips the question). The logs in `~/.reaper_voice/logs` rotate at about 5 MB (one old copy is kept). Test a copy of the built app
 (`ditto`), never `dist/` itself. A Developer ID signature and notarization can be added later and would remove the "Open Anyway" step.
 
 ## First use
@@ -134,6 +136,10 @@ Checked on a real Apollo: the device and its 64 channel names are read, `--list-
 - "save as a template", "save with today's date"
 - "loop the chorus", "go to marker verse two", "add a marker called bridge"
 - "tighten the doubles", "level the vocal", "take the breaths down"
+- Plugin settings (any plugin, one verb set): "turn the low mid gain up 3 dB on the kick tracks", "a bit more attack", "set the ratio to 4 on the snare", "reset the threshold", "show the eq on the kick", "close all plugin windows", "show the mixer". Parameter names come from `data/fx_params.toml`; only H-EQ is checked against a real plugin, the others are looked up by name at run time.
+- Remove and delete (always asks): "remove the h-eq from the kick tracks", "delete the junk track"
+- Inputs and recording: "put kick in on input 3", "monitor the guitar", "punch in", "loop record", "turn pre-roll on", "next take", "make a region called verse from bar 9 to bar 17", "set the tempo to 92", "put the vocals in read"
+- Items and mix: "nudge the snare 10 ms late", "add 20 ms fades", "master down 1 dB", "make a headphone mix for the drummer from the drums", "new project from the tracking template", "freeze the vocals", "is anything clipping"
 
 Track names are matched by sound and by role: "snare" finds `Snare Top`, "the guitars" finds the guitar group.
 
@@ -148,6 +154,10 @@ The LLM can call these. Each is a named operation, not free text.
 | Buses, presets, render | `make_fx_bus` `make_mono` `browse_presets` `render_audio` `render_setup` |
 | Audio analysis | `level_items` `fix_breaths` `find_resonances` `align_doubles` `align_mics` |
 | MIDI and timing | `edit_midi_velocity` `edit_midi_timing` `quantize_audio` |
+| Plugin settings, remove | `plugin_setting` (replaces `set_fx_param`, `fx_enable`, `set_fx_mix` for the model) `remove` |
+| Studio | `set_input` `record_mode` `take_action` `set_tempo` `set_automation_mode` |
+| Items, master, level checks | `edit_items` `master_control` `check_levels` |
+| More session tools | `create_cue_mix` `use_template` `freeze_tracks` |
 
 ## Undo and confirm
 

@@ -31,6 +31,8 @@ def append(log_dir: str, rec: dict) -> None:
     try:
         p = Path(log_dir).expanduser() / "utterances.jsonl"
         p.parent.mkdir(parents=True, exist_ok=True)
+        from .logtrim import rotate
+        rotate(p)
         with p.open("a") as f:
             f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
     except Exception:

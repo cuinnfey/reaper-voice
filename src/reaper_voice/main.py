@@ -322,7 +322,9 @@ def wait_for_bridge(cfg, hud, wait_s: float = 30.0, sleep=None, clock=None, mock
 def run_voice(a, cfg) -> int:
     """--voice: every fatal error ends as an HUD error line (reason + fix) and a removed voice.pid, never a silent exit."""
     from .hud import Hud
+    from .logtrim import trim_logs
     from .reaper_bridge.spool import default_spool_dir
+    trim_logs()                                            # logs over 5 MB are rotated (voice.log itself by voice_launch.sh)
     spool = (getattr(cfg, "spool_dir", None) or default_spool_dir()) if a.hud else None
     hud = Hud(spool, echo=print)
     from .hud import Liveness

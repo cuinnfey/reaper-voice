@@ -14,6 +14,8 @@ def main(argv: list[str]) -> int:
                               fallback_model="--fallback-model" in argv)
         print(res)
         return 0 if all(v == "ok" for v in res.values()) else 1
+    from ..logtrim import trim_logs
+    trim_logs()
     from .gui import main as gui
     return gui()
 

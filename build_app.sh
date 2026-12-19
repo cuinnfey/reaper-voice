@@ -29,7 +29,7 @@ say() { printf '\n== %s\n' "$*"; }
 die() { printf '\nSTOP: %s\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ] || die "build on an Apple Silicon Mac."
-for t in clang codesign hdiutil uv; do command -v "$t" >/dev/null || die "$t not found (uv: brew install uv; the others: xcode-select --install)."; done
+for t in clang codesign hdiutil sips iconutil uv; do command -v "$t" >/dev/null || die "$t not found (uv: brew install uv; the others: xcode-select --install)."; done
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
 BUILD="${BUILD_DIR:-$REPO/build}"
@@ -95,6 +95,18 @@ rm -rf "$RES/repo/tests" "$RES/repo/research"
 "$PY" -m compileall -q -j 4 --invalidation-mode unchecked-hash "$RES/python/lib" "$RES/repo/src" >/dev/null || true
 
 say "6/7 Launcher, Info.plist, ad-hoc signature"
+# App icon: drawn by packaging/make_art.py (Pillow), turned into AppIcon.icns with sips and iconutil. Added before signing.
+mkdir -p "$BUILD/art"
+uv venv --quiet "$BUILD/artenv"
+uv pip install --quiet --python "$BUILD/artenv/bin/python" -r packaging/requirements-dmg.txt
+"$BUILD/artenv/bin/python" packaging/make_art.py "$BUILD/art" >/dev/null
+ICONSET="$BUILD/art/AppIcon.iconset"; mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+  sips -z $s $s "$BUILD/art/icon_1024.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s * 2)) $((s * 2)) "$BUILD/art/icon_1024.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$BUILD/art/AppIcon.icns"
+cp "$BUILD/art/AppIcon.icns" "$RES/AppIcon.icns"
 clang -arch arm64 -O2 -mmacosx-version-min=13.0 -o "$APP/Contents/MacOS/REAPER Voice" packaging/launcher.c
 sed "s/@VERSION@/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
 # Every Mach-O file must carry a signature on Apple Silicon. Ad-hoc ("-") needs no Apple account.
@@ -106,13 +118,13 @@ codesign --force --sign - --identifier io.github.cuinnfey.reaper-voice "$APP"
 codesign --verify --deep --strict --verbose=1 "$APP" || die "the ad-hoc signature does not verify (deep, strict)"
 
 if [ "$DMG" = 1 ]; then
-  say "7/7 .dmg (drag the app onto Applications)"
+  say "7/7 .dmg (drag the app onto Applications: dmgbuild writes the window layout, no Finder or AppleScript)"
   STAGE="$BUILD/dmg"; mkdir -p "$STAGE"
   ditto "$APP" "$STAGE/REAPER Voice.app"
   codesign --verify --deep --strict "$STAGE/REAPER Voice.app" || die "the staged copy does not verify"
-  ln -s /Applications "$STAGE/Applications"
   rm -f "$DMGFILE"
-  hdiutil create -volname "REAPER Voice" -srcfolder "$STAGE" -ov -format UDZO -fs HFS+ "$DMGFILE" >/dev/null
+  "$BUILD/artenv/bin/dmgbuild" -s packaging/dmg_settings.py -D app="$STAGE/REAPER Voice.app" -D art="$BUILD/art" \
+    -D icns="$BUILD/art/AppIcon.icns" "REAPER Voice" "$DMGFILE" >/dev/null
   # Gate: the app inside the finished dmg must verify too.
   MNT="$BUILD/mnt"; mkdir -p "$MNT"
   hdiutil attach "$DMGFILE" -mountpoint "$MNT" -nobrowse -readonly -quiet

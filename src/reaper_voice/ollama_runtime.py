@@ -124,6 +124,8 @@ def start(wait_s: float = 20.0, model: str | None = None) -> str | None:
     (user_dir() / "logs").mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{PORT}", OLLAMA_MODELS=str(mdir), OLLAMA_KEEP_ALIVE="30m",
                OLLAMA_NOPRUNE="1")
+    from .logtrim import rotate
+    rotate(user_dir() / "logs" / "ollama.log")
     log = open(user_dir() / "logs" / "ollama.log", "ab")
     try:
         _child = subprocess.Popen([str(binary), "serve"], env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
